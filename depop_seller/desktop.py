@@ -137,8 +137,12 @@ def browser_user_data(exe: Path) -> Path | None:
 
 
 def offers_install() -> bool:
-    """Whether Settings offers "Install as an app": only on a Mac, and only in a Chromium browser."""
-    return sys.platform == "darwin" and app_browser() is not None
+    """Whether Settings offers "Install as an app": only on a Mac, and only in a Chromium browser whose
+    profile folder we know - otherwise the launcher could never tell that it was installed."""
+    if sys.platform != "darwin":
+        return False
+    exe = app_browser()
+    return exe is not None and browser_user_data(exe) is not None
 
 
 def installed_profile(exe: Path, origin: str) -> str | None:

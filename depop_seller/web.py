@@ -184,7 +184,9 @@ class ReviewHandler(BaseHTTPRequestHandler):
         """For Settings: whether to offer "Install as an app" (a Mac with a Chromium browser), and
         whether it is installed already - in which case the launcher opens it (desktop.app_window)."""
         exe = desktop.app_browser()
-        origin = f"http://{self.headers.get('Host') or '127.0.0.1:8765'}"
+        # the launcher always opens 127.0.0.1, so the installed app lives there even if this page is on localhost
+        port = urlsplit(f"http://{self.headers.get('Host') or ''}").port or 8765
+        origin = f"http://127.0.0.1:{port}"
         return {"offer": desktop.offers_install(),
                 "installed": exe is not None and desktop.offers_install()
                 and desktop.installed_profile(exe, origin) is not None}

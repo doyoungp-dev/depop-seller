@@ -66,6 +66,13 @@ def test_the_launcher_opens_the_installed_app_on_a_mac(tmp_path: Path, monkeypat
     desktop.app_window(ORIGIN + "/sell?batch=x")
     assert launched[-1][1] == f"--app={ORIGIN}/sell?batch=x"
 
+    # a Chromium browser whose profile folder we do not know: no offer, since it could never be found
+    monkeypatch.setenv("DEPOP_BROWSER", str(exe.with_name("Arc")))
+    exe.with_name("Arc").write_text("", encoding="utf-8")
+    assert not desktop.offers_install()
+    monkeypatch.setenv("DEPOP_BROWSER", str(exe))
+    assert desktop.offers_install()
+
     # no profile folder at all: not installed
     monkeypatch.setitem(desktop._USER_DATA_MAC, "Google Chrome", str(tmp_path / "missing"))
     assert desktop.installed_profile(exe, ORIGIN) is None
