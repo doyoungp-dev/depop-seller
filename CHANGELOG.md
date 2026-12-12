@@ -4,6 +4,12 @@ What changed in each release of Depop Seller, newest first. The same notes appea
 [releases page](https://github.com/doyoungp-dev/depop-seller/releases) and in the app under
 **Settings → Updates**. `python -m depop_seller release` adds each new release here.
 
+## 1.1.7 - 2026-12-12
+
+- On a Mac, Depop Seller can now be installed as its own app (Settings > Install as an app), so the Dock and full screen say Depop Seller instead of Google Chrome.
+- Shop: refreshing your sales no longer fails when the date of the last refresh cannot be read; it reads every sale instead.
+- Behind the scenes: tidier code, checked automatically on Windows and Mac for every change. Nothing else changes in how the app works.
+
 ## 1.1.6 - 2026-11-01
 
 - New **Shop** tab: what you are selling and what you have sold on Depop, with totals (asking value, what you received, this month, sales to ship), search, and a Refresh for each list. Each list folds away with the arrow by its title.
