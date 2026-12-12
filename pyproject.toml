@@ -32,7 +32,7 @@ depop = "depop_seller.cli:main"
 include = ["depop_seller*"]
 
 [tool.setuptools.package-data]
-depop_seller = ["static/*.html", "static/*.png", "static/*.ico", "static/*.css"]
+depop_seller = ["static/*.html", "static/*.png", "static/*.ico", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
