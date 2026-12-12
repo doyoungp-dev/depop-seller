@@ -9,6 +9,8 @@ Routes:
   GET  /                      the page (static/review.html)
   GET  /icon.png              the app icon, used as the favicon and so as the app window's icon
   GET  /app.css               the stylesheet every page shares
+  GET  /manifest.webmanifest  name, icon and start page, so Chrome can install the pages as an app
+  GET  /sw.js                 service worker: a "Depop Seller is not open" page when the app is not running
   GET  /batches/cover         ?batch= : a 512 px JPEG of the batch's first photo (made on demand)
   POST /batches/photos        ?batch=&name= : the raw bytes of one photo, written into raw_image/
   POST /batches/import        {batch, folder}: copy every photo from a folder on this computer
@@ -27,7 +29,7 @@ Routes:
   POST /closing               the app window went away: stop too, unless something is still running
   POST /settings/share        write a zip of the app to the Desktop, to give to someone else
   GET  /settings              the settings page (static/settings.html)
-  GET  /settings/state        API key status (masked), Claude Code status, paths
+  GET  /settings/state        API key status (masked), Claude Code status, paths, the installed app
   POST /settings/key          {key}: write ANTHROPIC_API_KEY into .env
   POST /settings/key/test     check the key with a free models.list call
   POST /settings/login        sign Claude Code in through the browser (`claude auth login`, no window)
@@ -102,6 +104,20 @@ log = logging.getLogger(__name__)
 DEPOP_ORIGINS = ("https://www.depop.com", "https://depop.com")
 CORS_PATHS = ("/sell/photos", "/sell/item", "/large/", "/shop/import")
 
+# The pages describe themselves so Chrome can install them as an app called Depop Seller, with the
+# app's icon (desktop.py: the installed app). The id must never change: Chrome's id for the installed
+# app, which the launcher looks for, is worked out from it.
+APP_MANIFEST = {
+    "id": desktop.APP_MANIFEST_ID,
+    "name": "Depop Seller",
+    "short_name": "Depop Seller",
+    "start_url": desktop.APP_START,
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#ffffff",
+    "icons": [{"src": "/icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any"}],
+}
+
 
 class ReviewHandler(BaseHTTPRequestHandler):
     server_state: ReviewServer  # injected via functools.partial
@@ -164,6 +180,17 @@ class ReviewHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def _installed_app(self) -> dict:
+        """For Settings: whether to offer "Install as an app" (a Mac with a Chromium browser), and
+        whether it is installed already - in which case the launcher opens it (desktop.app_window)."""
+        exe = desktop.app_browser()
+        # the launcher always opens 127.0.0.1, so the installed app lives there even if this page is on localhost
+        port = urlsplit(f"http://{self.headers.get('Host') or ''}").port or 8765
+        origin = f"http://127.0.0.1:{port}"
+        return {"offer": desktop.offers_install(),
+                "installed": exe is not None and desktop.offers_install()
+                and desktop.installed_profile(exe, origin) is not None}
+
     def _route(self) -> tuple[str, str | None]:
         parts = urlsplit(self.path)
         values = parse_qs(parts.query).get("batch")
@@ -218,7 +245,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
             elif path == "/settings/state":
                 from . import settings as app_settings
-                self._json(app_settings.state())
+                self._json(app_settings.state() | {"app": self._installed_app()})
             elif path == "/settings/uninstall/plan":
                 from . import uninstall
                 query = parse_qs(urlsplit(self.path).query)
@@ -238,6 +265,11 @@ class ReviewHandler(BaseHTTPRequestHandler):
             elif path == "/icon.png":        # the app window's dock / taskbar icon
                 icon = (files("depop_seller") / "static" / "icon.png").read_bytes()
                 self._send(HTTPStatus.OK, icon, "image/png")
+            elif path == "/manifest.webmanifest":   # what Chrome needs to install the pages as an app
+                self._send(HTTPStatus.OK, json.dumps(APP_MANIFEST).encode("utf-8"), "application/manifest+json")
+            elif path == "/sw.js":           # says how to open the app when it is not running
+                script = (files("depop_seller") / "static" / "sw.js").read_bytes()
+                self._send(HTTPStatus.OK, script, "text/javascript; charset=utf-8")
             elif path == "/sell/testform":   # stand-in for Depop's form, used by the listing smoke test
                 self._send(HTTPStatus.OK, TEST_FORM.encode("utf-8"), "text/html; charset=utf-8")
             elif path == "/sell/state":

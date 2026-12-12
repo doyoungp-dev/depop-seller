@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Depop Seller – Settings</title>
 <link rel="icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/app.css">
 <style>
   main { max-width: 880px; margin: 0 auto; }
@@ -105,6 +106,17 @@
     <div class="note" id="ext-note"></div>
   </div>
 
+  <div class="panel" id="app" hidden>
+    <h2>Its own app on this Mac <span class="pill" id="app-pill">checking…</span></h2>
+    <div class="why">Until you install it, the Mac shows Depop Seller's window as <b>Google Chrome</b> - in the
+      Dock, when you minimise it and in full screen. Installing it once makes them all say <b>Depop Seller</b>,
+      with its own icon. It still runs in your own Chrome, so the Chrome helper keeps working.</div>
+    <div class="row">
+      <button class="primary" id="btn-app-install">Install as an app</button>
+    </div>
+    <div class="note" id="app-note"></div>
+  </div>
+
   <div class="panel" id="updates">
     <h2>Updates <span class="pill" id="upd-pill">checking…</span></h2>
     <div class="why">New versions of Depop Seller are published on GitHub. The app only looks when you
@@ -177,6 +189,8 @@
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 let S = null;
+let INSTALL = null;                    // the install prompt, once Chrome offers one
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); INSTALL = e; });
 
 function syncTabs(active, batch, hasManifest) {
   document.querySelectorAll('nav.tabs a').forEach(a => {
@@ -228,6 +242,8 @@ async function load() {
   $('ext-steps').hidden = ext;
   $('ext-dir').textContent = S.environment.extension_dir;
   note('ext-note', ext ? 'The Depop button will add photos straight into Depop’s form.' : '', 'ok');
+
+  showApp(S.app);
 
   const e = S.environment;
   $('data-dir').textContent = e.data_dir;
@@ -356,6 +372,52 @@ $('btn-login-terminal').onclick = async (e) => {
   e.preventDefault();
   const r = await post('/settings/login/terminal');
   note('cc-note', r.ok ? 'The sign-in window is open. When you have typed /exit there, press Check sign-in.' : r.error, r.ok ? '' : 'err');
+};
+
+// ---- its own app (Mac) ----------------------------------------------------------------
+// Chrome installs the pages as an app from /manifest.webmanifest. The prompt is Chrome's own and
+// needs a click; when Chrome has not offered one in this window, the page opens in a normal Chrome
+// tab, where the install icon sits at the end of the address bar. Once installed, the launcher opens
+// the app instead of a plain Chrome window (desktop.app_window) - from the next start on.
+const APP_DONE = 'Installed. Close every Depop Seller window, then open Depop Seller again with the icon you always use: '
+  + 'from then on it opens as its own app. Chrome also puts a Depop Seller icon in Applications > Chrome Apps - '
+  + 'that one only opens the window and cannot start the app, so keep using your usual icon.';
+
+function showApp(a) {
+  $('app').hidden = !(a && a.offer);
+  if (!a || !a.offer) return;
+  pill('app-pill', a.installed, a.installed ? 'installed' : 'not installed');
+  $('btn-app-install').hidden = a.installed;
+  if (a.installed) note('app-note', 'Depop Seller opens as its own app. Keep starting it with the icon you always use.', 'ok');
+  else if (new URLSearchParams(location.search).get('install')) {
+    note('app-note', 'Press Install as an app, or click the install icon at the right end of the address bar above.');
+    $('app').scrollIntoView();
+  }
+}
+
+window.addEventListener('appinstalled', () => {
+  pill('app-pill', true, 'installed');
+  $('btn-app-install').hidden = true;
+  note('app-note', APP_DONE, 'ok');
+});
+
+$('btn-app-install').onclick = async () => {
+  if (INSTALL) {
+    const prompt = INSTALL;
+    INSTALL = null;
+    prompt.prompt();
+    const choice = await prompt.userChoice;
+    if (choice.outcome !== 'accepted') note('app-note', 'Not installed. Press the button again whenever you like.');
+    return;
+  }
+  if (new URLSearchParams(location.search).get('install')) {     // already the Chrome tab: no second one
+    note('app-note', 'Chrome has not offered to install it here. Click the install icon at the right end of the address bar, '
+      + 'or open the Chrome menu (the three dots) and look for Install Depop Seller.', 'warn');
+    return;
+  }
+  window.open('/settings?install=1', '_blank');
+  note('app-note', 'A Chrome tab has opened at this page. Install it from there - with the button, or the install icon '
+    + 'at the right end of the address bar - then close every Depop Seller window and open it again with your usual icon.');
 };
 
 $('btn-share').onclick = async () => {
@@ -521,6 +583,7 @@ $('un-continue').onclick = async () => {
   const steps = el('ol');
   steps.appendChild(el('li', null, 'Remove the Chrome helper: open chrome://extensions in Chrome, find "Depop Seller" (the one with the hanger logo) and click Remove.'));
   if (mac) steps.appendChild(el('li', null, 'If Depop Seller is in your Dock, right-click its icon and choose Options, then Remove from Dock.'));
+  if (mac && S && S.app && S.app.installed) steps.appendChild(el('li', null, 'Remove the app Chrome made: open chrome://apps in Chrome, right-click Depop Seller and choose Remove from Chrome.'));
   box.appendChild(el('p', null, 'What is left for you to do:'));
   box.appendChild(steps);
   document.querySelector('main').replaceChildren(box);
@@ -574,6 +637,8 @@ async function checkVersion() {
   b.hidden = false;
 }
 checkVersion();
+// says how to open the app if a window is opened while it is not running (static/sw.js)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </body>
 </html>

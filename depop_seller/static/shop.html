@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Depop Seller – Shop</title>
 <link rel="icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/app.css">
 <style>
   main { max-width: 1120px; margin: 0 auto; }
@@ -420,6 +421,8 @@ async function checkVersion() {
   b.hidden = false;
 }
 checkVersion();
+// says how to open the app if a window is opened while it is not running (static/sw.js)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </body>
 </html>

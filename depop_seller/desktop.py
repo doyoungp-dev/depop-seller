@@ -3,7 +3,8 @@
 The pages have to run in the user's own Chrome - that is where the helper extension lives, and
 without it the Depop button falls back to an automated browser Depop blocks. So "open the app"
 means Chrome's `--app=` mode: the same browser and the same profile, but a window with no tabs and
-no address bar, with its own icon in the dock or taskbar. Any Chromium browser will do; if none is
+no address bar, with its own taskbar button and icon on Windows (on a Mac, once the seller has
+installed it as an app - see "the installed app" below). Any Chromium browser will do; if none is
 found the default browser is used instead.
 """
 
@@ -18,6 +19,7 @@ import sys
 import webbrowser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +98,73 @@ def app_browser() -> Path | None:
     return next((c for c in candidates if c.exists()), None)
 
 
+# ---- the installed app ---------------------------------------------------------------------
+# On a Mac an --app window belongs to Chrome, so the Dock, a minimised window, full screen and
+# Mission Control all say "Google Chrome". The pages describe themselves (/manifest.webmanifest), so
+# Chrome can install them as an app of their own ("Install as an app" in Settings): Chrome then
+# makes a small "Depop Seller" app that owns the window. It still runs in the seller's own Chrome
+# and profile, so the helper keeps working. Once it is installed the launcher opens that app
+# (--app-id) instead of a plain --app window. Windows needs none of this: an --app window already
+# gets its own taskbar button, name and icon there.
+
+APP_START = "/hub"                       # the manifest's start_url: the page the launcher opens
+APP_MANIFEST_ID = "/"                    # the manifest's id: never change it, or every install is lost
+
+
+def app_id(origin: str) -> str:
+    """Chrome's id for the installed app: the first 16 bytes of the SHA-256 of the manifest id
+    (resolved against the origin), in hex, with the digits 0-f written as the letters a-p."""
+    import hashlib
+
+    manifest_id = origin.rstrip("/") + APP_MANIFEST_ID
+    digest = hashlib.sha256(manifest_id.encode("utf-8")).hexdigest()[:32]
+    return "".join(chr(ord("a") + int(c, 16)) for c in digest)
+
+
+# Where each Chromium browser keeps its profiles on a Mac, by the name of its program.
+_USER_DATA_MAC = {
+    "Google Chrome": "~/Library/Application Support/Google/Chrome",
+    "Brave Browser": "~/Library/Application Support/BraveSoftware/Brave-Browser",
+    "Microsoft Edge": "~/Library/Application Support/Microsoft Edge",
+    "Chromium": "~/Library/Application Support/Chromium",
+}
+
+
+def browser_user_data(exe: Path) -> Path | None:
+    """The folder holding the browser's profiles on a Mac, or None when it is not one we know."""
+    where = _USER_DATA_MAC.get(exe.name) if sys.platform == "darwin" else None
+    return Path(where).expanduser() if where else None
+
+
+def offers_install() -> bool:
+    """Whether Settings offers "Install as an app": only on a Mac, and only in a Chromium browser whose
+    profile folder we know - otherwise the launcher could never tell that it was installed."""
+    if sys.platform != "darwin":
+        return False
+    exe = app_browser()
+    return exe is not None and browser_user_data(exe) is not None
+
+
+def installed_profile(exe: Path, origin: str) -> str | None:
+    """The browser profile ("Default", "Profile 1", ...) in which the app is installed, or None.
+
+    Chrome keeps each installed app's icons in <profile>/Web Applications/Manifest Resources/<app id>
+    and removes that folder when the app is uninstalled, so its presence is the sign to look for.
+    Anything unexpected means "not installed", which only brings back the plain --app window."""
+    data = browser_user_data(exe)
+    if data is None or not data.is_dir():
+        return None
+    wanted = app_id(origin)
+    try:
+        profiles = sorted((p for p in data.iterdir() if p.is_dir()), key=lambda p: (p.name != "Default", p.name))
+        for profile in profiles:
+            if (profile / "Web Applications" / "Manifest Resources" / wanted).is_dir():
+                return profile.name
+    except OSError:
+        return None
+    return None
+
+
 def app_window(url: str, *, size: tuple[int, int] = WINDOW_SIZE) -> str:
     """Open `url` as an app window. Returns the name of whatever opened it (for the console line)."""
     exe = app_browser()
@@ -103,6 +172,12 @@ def app_window(url: str, *, size: tuple[int, int] = WINDOW_SIZE) -> str:
         webbrowser.open(url)
         return "default browser"
     cmd = [str(exe), f"--app={url}", f"--window-size={size[0]},{size[1]}"]
+    parts = urlsplit(url)
+    if sys.platform == "darwin" and parts.path == APP_START and not parts.query:
+        origin = f"{parts.scheme}://{parts.netloc}"
+        profile = installed_profile(exe, origin)
+        if profile is not None:          # the seller installed it: open that app, which starts at APP_START
+            cmd = [str(exe), f"--profile-directory={profile}", f"--app-id={app_id(origin)}"]
     kwargs: dict[str, Any] = {"start_new_session": True} if os.name != "nt" else {}
     try:
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
