@@ -4,6 +4,9 @@ A Manifest V3 extension the seller loads unpacked at chrome://extensions. In Chr
 **Depop Seller**; the app's pages call it "the Chrome helper". Full detail: `docs/architecture.md`
 (Selling on Depop, Shop tab) and `docs/decisions/0001-fill-depop-from-a-chrome-extension.md`.
 
+- **The Mac's own app window is not Chrome**, so the helper never sees the pages there: the app opens
+  a one-time hand-off page (`/chrome`, `static/chrome.html`) in Chrome instead, and `sell_page.js`
+  works on that page exactly as on the others.
 - `sell_page.js` runs on the app's own pages (127.0.0.1:8765): it marks the page as having the
   helper (`documentElement.dataset.depopSellerExt`) and passes jobs to the background worker.
 - `background.js` is the only part that talks to the app. It fetches `/sell/photos` and each photo
@@ -23,8 +26,8 @@ Rules:
 - **Never press Post** (or List, or Upload) or submit anything on any site. The seller posts.
 - **Never keep a buyer's name or address.** The Shop reader keeps only what the seller's own list
   shows (`pickSold`); Depop's sign-in token never leaves Chrome.
-- **Bump the version in three places together:** `manifest.json`, and `HELPER_VERSION` in
-  `depop_seller/static/sell.html` and `shop.html`. The pages warn when Chrome still runs an older
+- **Bump the version in four places together:** `manifest.json`, and `HELPER_VERSION` in
+  `depop_seller/static/sell.html`, `shop.html` and `chrome.html`. The pages warn when Chrome still runs an older
   copy, because unpacked extensions do not update themselves: release notes must tell sellers to
   press the reload arrow on Depop Seller at chrome://extensions.
 - The icons in `icons/` are resized from `depop_seller/static/icon.png`; remake them if it changes.

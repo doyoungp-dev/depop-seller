@@ -104,6 +104,7 @@
       <li>It shows up as <b>Depop Seller</b> with the hanger logo. Come back here and press <b>Reload</b>.</li>
     </ol>
     <div class="note" id="ext-note"></div>
+    <div class="row" id="ext-check-row" hidden><button class="small" id="ext-check">Check in Chrome</button></div>
   </div>
 
   <div class="panel" id="updates">
@@ -196,6 +197,26 @@ async function post(path, body) {
   return { ok: true, data: text ? JSON.parse(text) : {} };
 }
 
+// The Mac's own app window is not Chrome, so the helper cannot be seen from it: Settings shows what
+// the hand-off page last saw in Chrome, and "Check in Chrome" opens that page to look (handoff.py).
+function viaChrome() { return !document.documentElement.dataset.depopSellerExt && !/Chrome\//.test(navigator.userAgent); }
+
+async function showHelper() {
+  let v = document.documentElement.dataset.depopSellerExt || '';
+  const remote = viaChrome();
+  if (remote) v = (await (await fetch('/helper', { cache: 'no-store' })).json()).version || '';
+  $('ext-check-row').hidden = !remote;
+  if (remote && !v) {
+    pill('ext-pill', false, 'not checked yet');
+    $('ext-steps').hidden = false;
+    note('ext-note', 'This window is not Chrome, so it cannot see the helper. Add it in Google Chrome, then press Check in Chrome.', '');
+    return;
+  }
+  pill('ext-pill', !!v, v ? 'installed (v' + v + ')' + (remote ? ' in Chrome' : '') : 'not installed');
+  $('ext-steps').hidden = !!v;
+  note('ext-note', v ? 'The Depop, Mercari, Vinted and Poshmark buttons add photos straight into their forms.' : '', 'ok');
+}
+
 function pill(id, ok, text) { const p = $(id); p.className = 'pill ' + (ok ? 'ok' : 'no'); p.textContent = text; }
 function note(id, text, kind) { const n = $(id); n.className = 'note' + (kind ? ' ' + kind : ''); n.textContent = text || ''; }
 
@@ -224,11 +245,8 @@ async function load() {
   get.target = '_blank';
   get.rel = 'noreferrer';
 
-  const ext = !!document.documentElement.dataset.depopSellerExt;
-  pill('ext-pill', ext, ext ? 'installed (v' + document.documentElement.dataset.depopSellerExt + ')' : 'not installed');
-  $('ext-steps').hidden = ext;
   $('ext-dir').textContent = S.environment.extension_dir;
-  note('ext-note', ext ? 'The Depop button will add photos straight into Depop’s form.' : '', 'ok');
+  showHelper();
 
 
   const e = S.environment;
@@ -284,6 +302,18 @@ document.querySelectorAll('[data-copy]').forEach(b => {
   b.onclick = () => navigator.clipboard.writeText($(b.dataset.copy).textContent)
     .then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1200); });
 });
+
+$('ext-check').onclick = async () => {
+  const r = await post('/chrome/open', { kind: 'check' });
+  if (!r.ok) { note('ext-note', r.error, 'err'); return; }
+  note('ext-note', 'Look in Google Chrome: a Depop Seller tab says whether the helper is there.', '');
+  const before = (await (await fetch('/helper', { cache: 'no-store' })).json()).at;
+  for (let i = 0; i < 40; i++) {                 // the tab reports back within a few seconds
+    await new Promise((res) => setTimeout(res, 1500));
+    const seen = await (await fetch('/helper', { cache: 'no-store' })).json();
+    if (seen.at && seen.at !== before) { showHelper(); return; }
+  }
+};
 
 $('btn-key-save').onclick = async () => {
   const key = $('key').value.trim();

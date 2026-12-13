@@ -98,7 +98,7 @@
 </header>
 <main>
   <div class="help" id="help-ext" hidden>
-    <b>Depop</b> opens Depop's <i>List an item</i> page in a new tab of this browser, and the helper extension adds the
+    <b>Depop</b> opens Depop's <i>List an item</i> page in a new tab of Google Chrome, and the helper extension adds the
     item's photos there in the order shown (photo 1 = cover). Nothing is posted: you fill in the rest and press Post
     yourself. If Depop asks you to log in first, the photos are added as soon as the form appears.
     <b>Mercari</b>, <b>Vinted</b> and <b>Poshmark</b> work the same way and also fill in the <b>title</b>: you add the
@@ -271,9 +271,10 @@ function card(it) {
   left.appendChild(ph);
 
   const side = el('div', 'side');
-  const btn = el('button', hasExtension() ? 'depop' : '', 'Depop');
+  const btn = el('button', canSell() ? 'depop' : '', 'Depop');
   const job = el('div', 'job');
   btn.onclick = async () => {
+    if (viaChrome()) { openViaChrome(it, job, 'depop'); return; }
     if (hasExtension()) { openViaExtension(it, job); return; }
     btn.disabled = true;
     job.className = 'job'; job.textContent = 'Starting the automated window…';
@@ -286,10 +287,10 @@ function card(it) {
   markets.appendChild(el('span', null, 'Also list on'));
   for (const [site, name] of MARKETS) {
     const b = el('button', 'small', name);
-    b.disabled = !hasExtension();
-    b.title = hasExtension() ? `Open ${name}'s listing form with this item's photos, title and description`
-                             : 'Install the helper extension first (see the box at the top)';
-    b.onclick = () => openViaExtension(it, job, site);
+    b.disabled = !canSell();
+    b.title = canSell() ? `Open ${name}'s listing form with this item's photos, title and description`
+                        : 'Install the helper extension first (see the box at the top)';
+    b.onclick = () => viaChrome() ? openViaChrome(it, job, site) : openViaExtension(it, job, site);
     markets.appendChild(b);
   }
   side.appendChild(markets);
@@ -471,6 +472,22 @@ document.addEventListener('keydown', (e) => {
 
 function hasExtension() { return !!document.documentElement.dataset.depopSellerExt; }
 
+// The Mac's own app window is not Chrome, so the helper cannot see this page there: the buttons
+// then ask the app to open a hand-off page in Google Chrome, where the helper is (handoff.py).
+function viaChrome() { return !hasExtension() && !/Chrome\//.test(navigator.userAgent); }
+function canSell() { return hasExtension() || viaChrome(); }
+
+async function openViaChrome(it, job, site) {
+  const name = site === 'depop' ? 'Depop' : MARKETS.find(m => m[0] === site)[1];
+  job.className = 'job'; job.textContent = 'Opening Google Chrome…';
+  const res = await post('/chrome/open', { kind: 'sell', batch: B, item: it.id, site });
+  if (!res.ok) { job.className = 'job err'; job.textContent = await res.text(); return; }
+  job.textContent = `${name} opens in Google Chrome - the helper adds the photos there once the form shows (item ${it.id}).`;
+  if (site !== 'depop') return;
+  const pill = document.querySelector(`#item-${it.id} .pill`);
+  if (pill && pill.textContent === 'not listed') { pill.textContent = 'opened'; pill.className = 'pill opened'; }
+}
+
 // The other marketplaces the helper fills (chrome_extension/marketplaces.js): photos, title, description.
 const MARKETS = [['mercari', 'Mercari'], ['vinted', 'Vinted'], ['poshmark', 'Poshmark']];
 const LISTING_URLS = {
@@ -504,13 +521,18 @@ function openViaExtension(it, job, site = 'depop') {
 
 const HELPER_VERSION = '1.6';   // bump together with chrome_extension/manifest.json
 
-function showHelp() {
-  const ext = hasExtension();
+async function showHelp() {
+  const ext = canSell();
   $('help-ext').hidden = !ext;
   $('help-noext').hidden = ext;
   if (INFO && INFO.extension_dir) $('ext-dir').textContent = INFO.extension_dir;
-  const v = document.documentElement.dataset.depopSellerExt;
+  let v = document.documentElement.dataset.depopSellerExt;
   const ev = $('ext-version');
+  if (viaChrome()) {             // what the hand-off page last saw in Chrome
+    const seen = await (await fetch('/helper', { cache: 'no-store' })).json();
+    if (!seen.version) { ev.textContent = 'the helper works in Google Chrome'; ev.className = 'muted'; return; }
+    v = seen.version;
+  }
   if (!ext) ev.textContent = '';
   else if (v !== HELPER_VERSION) { ev.textContent = `helper v${v} is out of date - open chrome://extensions, press reload on "Depop Seller", then Reload here`; ev.className = 'missing'; }
   else { ev.textContent = `helper v${v}`; ev.className = 'muted'; }

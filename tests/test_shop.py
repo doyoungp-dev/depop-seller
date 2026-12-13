@@ -265,3 +265,67 @@ def test_each_list_exports_as_a_spreadsheet_file(server):
     bundle = next(r for r in rows if r["Sale ID"] == "12")
     assert (bundle["Items"], bundle["Number of items"], bundle["Bundle"], bundle["You received"]) == ("Skirt + Belt", "2", "Yes", "44.00")
     assert "someone" not in str(rows)                                       # no buyer, as on the page
+
+
+def test_the_mac_window_reaches_the_helper_through_a_one_time_page_in_chrome(server, monkeypatch):
+    """The Mac's own app window is not Chrome, so the helper cannot see it. A press there opens a
+    hand-off page in Chrome (handoff.py), which passes the job on once and reports the helper."""
+    from depop_seller import desktop
+
+    opened: list[str] = []
+    monkeypatch.setattr(desktop, "open_in_chrome", lambda url: opened.append(url) or True)
+    status, out, _ = _call(server, "/chrome/open", {"kind": "sell", "batch": "20991201", "item": 3, "site": "vinted"})
+    assert status == 200 and out == {"opened": True}
+    assert len(opened) == 1 and opened[0].startswith(f"http://127.0.0.1:{server}/chrome?t=")
+    ticket = opened[0].split("t=")[1]
+    status, job, _ = _call(server, f"/chrome/ticket?t={ticket}")
+    assert status == 200 and (job["kind"], job["site"], job["batch"], job["item"]) == ("sell", "vinted", "20991201", 3)
+    assert job["extension_dir"].endswith("chrome_extension")
+    assert _call(server, f"/chrome/ticket?t={ticket}")[0] == 403                 # once only
+    assert _call(server, "/chrome/ticket?t=made-up")[0] == 403
+
+    # a Shop refresh carries the Shop's own one-time pass, which /shop/import then accepts
+    _call(server, "/chrome/open", {"kind": "shop", "what": "selling"})
+    job = _call(server, "/chrome/ticket?t=" + opened[-1].split("t=")[1])[1]
+    assert job["kind"] == "shop" and job["what"] == "selling" and job["token"]
+    assert _call(server, "/shop/import", {"token": job["token"], "selling": []}, origin="https://www.depop.com")[0] == 200
+
+    # what the page saw in Chrome is what the Mac window shows
+    assert _call(server, "/helper")[1] == {}
+    _call(server, "/helper/seen", {"version": "1.6"})
+    assert _call(server, "/helper")[1]["version"] == "1.6"
+
+    # nothing else may ask for one, nor send an item to a site the helper does not fill
+    assert _call(server, "/chrome/open", {"kind": "check"}, origin="https://evil.example")[0] == 403
+    assert _call(server, "/chrome/open", {"kind": "sell", "item": 1, "site": "ebay"})[0] == 400
+    monkeypatch.setattr(desktop, "open_in_chrome", lambda url: False)
+    status, text, _ = _call(server, "/chrome/open", {"kind": "check"})
+    assert status == 400 and "Google Chrome was not found" in text
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_open_in_chrome_uses_google_chrome_on_each_system(tmp_path: Path, monkeypatch, platform):
+    from depop_seller import desktop
+
+    chrome = tmp_path / ("Google Chrome.app" if platform == "darwin" else "chrome.exe")
+    chrome.mkdir() if platform == "darwin" else chrome.write_text("")
+    monkeypatch.setenv("DEPOP_BROWSER", str(chrome))
+    monkeypatch.setattr(desktop.sys, "platform", platform)
+    started: list[list[str]] = []
+    monkeypatch.setattr(desktop.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
+    assert desktop.open_in_chrome("http://127.0.0.1:8765/chrome?t=x") is True
+    expected = (["open", "-a", str(chrome)] if platform == "darwin" else [str(chrome)]) + ["http://127.0.0.1:8765/chrome?t=x"]
+    assert started == [expected]
+    monkeypatch.setenv("DEPOP_BROWSER", str(tmp_path / "missing"))
+    assert desktop.open_in_chrome("http://127.0.0.1:8765/") is False
+
+
+def test_the_hand_off_page_matches_the_helper_and_never_closes_the_app():
+    root = config.PROJECT_ROOT
+    manifest = json.loads((root / "chrome_extension" / "manifest.json").read_text(encoding="utf-8"))
+    html = (root / "depop_seller" / "static" / "chrome.html").read_text(encoding="utf-8")
+    assert f"const HELPER_VERSION = '{manifest['version']}';" in html
+    assert "sendBeacon" not in html                    # closing this tab must not close the app
+    for page in ("sell", "shop", "settings"):
+        text = (root / "depop_seller" / "static" / f"{page}.html").read_text(encoding="utf-8")
+        assert "function viaChrome()" in text and "/chrome/open" in text, page

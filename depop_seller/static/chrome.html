@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Depop Seller – handing over to Chrome</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+<style>
+  main { max-width: 640px; margin: 64px auto; }
+  .panel h2 { display: flex; align-items: center; gap: 10px; }
+  .panel h2 img { width: 28px; height: 28px; }
+  ol { margin: 10px 0 0; padding-left: 20px; color: var(--text-2); }
+  li { margin-bottom: 6px; }
+  #say.err { color: var(--danger-text); }
+</style>
+</head>
+<body>
+<!-- Opened in Google Chrome by the app (POST /chrome/open, handoff.py) when a button is pressed in
+     the Mac's own window, which the Chrome helper cannot see. Here it can: this page hands the job
+     to the helper as the app's pages do in Chrome, then turns into the listing form. It sends no
+     /closing beacon: closing this tab must not close the app. -->
+<main>
+  <div class="panel">
+    <h2><img src="/icon.png" alt=""> Depop Seller</h2>
+    <div id="say">Handing over to the Chrome helper…</div>
+    <ol id="install" hidden>
+      <li>Open a new tab at <code>chrome://extensions</code> and switch on <b>Developer mode</b> (top right).</li>
+      <li>Click <b>Load unpacked</b>, choose this folder and press <b>Select</b>: <code id="ext-dir"></code></li>
+      <li>It shows up as <b>Depop Seller</b> with the hanger logo. Then press the button in Depop Seller again.</li>
+    </ol>
+  </div>
+</main>
+<script>
+const HELPER_VERSION = '1.6';   // bump together with chrome_extension/manifest.json (and sell.html, shop.html)
+const LISTING_URLS = {
+  depop: 'https://www.depop.com/products/create/',
+  mercari: 'https://www.mercari.com/sell/',
+  vinted: 'https://www.vinted.com/items/new',
+  poshmark: 'https://poshmark.com/create-listing',
+};
+const NAMES = { depop: 'Depop', mercari: 'Mercari', vinted: 'Vinted', poshmark: 'Poshmark' };
+const $ = (id) => document.getElementById(id);
+
+function say(text, isError) { $('say').textContent = text; $('say').className = isError ? 'err' : ''; }
+
+// The helper answers a job through window messages (chrome_extension/sell_page.js).
+function handOver(message, answer) {
+  return new Promise((resolve) => {
+    const done = (event) => {
+      if (event.source !== window || !event.data || event.data.type !== answer) return;
+      window.removeEventListener('message', done);
+      resolve(event.data);
+    };
+    window.addEventListener('message', done);
+    window.postMessage(message, '*');
+  });
+}
+
+async function main() {
+  const ticket = new URLSearchParams(location.search).get('t') || '';
+  const res = await fetch('/chrome/ticket?t=' + encodeURIComponent(ticket), { cache: 'no-store' });
+  if (!res.ok) { say(await res.text(), true); return; }
+  const job = await res.json();
+  const v = document.documentElement.dataset.depopSellerExt || '';   // set by the helper before this runs
+  if (v) {
+    fetch('/helper/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: v }) });
+  }
+  if (!v) {
+    say('The Depop Seller helper is not in this Chrome yet. Add it once (2 minutes):', true);
+    $('ext-dir').textContent = job.extension_dir;
+    $('install').hidden = false;
+    return;
+  }
+  if (v !== HELPER_VERSION) {
+    say(`Chrome is still running the older helper (v${v}). Open chrome://extensions, press the reload arrow on "Depop Seller", then press the button in Depop Seller again.`, true);
+    return;
+  }
+  if (job.kind === 'check') {
+    say(`The helper is installed and up to date (v${v}). You can close this tab and go back to Depop Seller.`);
+    return;
+  }
+  if (job.kind === 'sell') {
+    say(`Opening ${NAMES[job.site]} - the photos are added there once the form shows (item ${job.item}).`);
+    await handOver({ type: 'depop-seller:open', batch: job.batch, item: job.item, site: job.site, server: location.origin },
+                   'depop-seller:stored');
+    location.replace(LISTING_URLS[job.site]);
+    return;
+  }
+  if (job.kind === 'shop') {
+    await handOver({ type: 'depop-seller:shop-sync', token: job.token, what: job.what, since: job.since, server: location.origin },
+                   'depop-seller:shop-started');
+    say('Reading your shop from Depop in a background tab. Go back to Depop Seller: the list appears there when it is done. You can close this tab.');
+  }
+}
+
+main().catch((e) => say('Something went wrong: ' + e.message, true));
+</script>
+</body>
+</html>

@@ -90,6 +90,8 @@ class ReviewServer:
         self.white_state: dict[str, dict] = {}
         from .shop import Requests
         self.shop_requests = Requests()          # one-time passes for the helper's Shop refresh
+        from .handoff import Tickets
+        self.tickets = Tickets()                 # hand-offs to the helper from the Mac's own window
         self.style_job: dict = {"running": False, "error": None, "summary": None, "diff": None, "markdown": None}
         self.started_at = datetime.now()
         self.code_mtime = code_mtime()          # to spot an update while the app is running
@@ -289,6 +291,28 @@ class ReviewServer:
         description = meta.get("description") or ""
         return self.lister.submit(f"{s.paths.batch}/{item_id}", description=description,
                                   prepare=lambda: [s.large_image(stem) for stem in stems])
+
+    def chrome_handoff(self, body: dict, port: int) -> dict:
+        """Open the hand-off page in the seller's Google Chrome for a press in a window that is not
+        Chrome (the Mac's own app window): see handoff.py."""
+        job = dict(body)
+        if job.get("kind") == "shop":
+            job = {"kind": "shop", **self.shop_requests.start(str(body.get("what") or "both"))}
+        ticket = self.tickets.make(job)
+        if not desktop.open_in_chrome(f"http://127.0.0.1:{port}/chrome?t={ticket}"):
+            self.tickets.pending.pop(ticket, None)
+            if job["kind"] == "shop":
+                self.shop_requests.pending.pop(job["token"], None)
+            raise RuntimeError("Google Chrome was not found. The Chrome helper works in Google Chrome: install "
+                               "Chrome, add the helper there (Settings tab), and try again.")
+        if job["kind"] == "sell":
+            self.handoff_at = time.monotonic()
+        return {"opened": True}
+
+    def chrome_ticket(self, ticket: str) -> dict:
+        """What the hand-off page in Chrome should do, once."""
+        job = self.tickets.take(ticket)
+        return job | {"extension_dir": str(config.PROJECT_ROOT / "chrome_extension")}
 
     def sell_photos(self, batch: str | None, item_id: int, base_url: str) -> dict:
         self.handoff_at = time.monotonic()
