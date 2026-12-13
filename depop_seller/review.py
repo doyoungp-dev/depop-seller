@@ -330,20 +330,28 @@ class ReviewServer:
         try:
             for d in reversed(config.batch_dirs()):          # most recently used first
                 b = BatchPaths(d.name, d)
-                raw_files = [p for p in b.raw.iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES]
-                loose = [p for p in d.iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES]
                 entry = {
                     "name": d.name,
                     "folder": str(d),
                     "photo_folder": str(b.raw),
                     "elsewhere": _same_place_key(d.parent) != default,
-                    "loose_photos": len(loose),           # put next to raw_image instead of inside it
-                    "photos": len(raw_files),
-                    "updated": datetime.fromtimestamp(b.raw.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
-                    "has_manifest": b.manifest.exists(),
-                    "sorted": sum(1 for p in b.sort_image.glob("*.jpg")) if b.sort_image.is_dir() else 0,
-                    "items": 0, "listed": 0,
+                    "loose_photos": 0, "photos": 0, "updated": "", "has_manifest": False,
+                    "sorted": 0, "items": 0, "listed": 0,
                 }
+                try:
+                    raw_files = [p for p in b.raw.iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES]
+                    loose = [p for p in d.iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES]
+                    entry |= {
+                        "loose_photos": len(loose),       # put next to raw_image instead of inside it
+                        "photos": len(raw_files),
+                        "updated": datetime.fromtimestamp(b.raw.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
+                        "has_manifest": b.manifest.exists(),
+                        "sorted": sum(1 for p in b.sort_image.glob("*.jpg")) if b.sort_image.is_dir() else 0,
+                    }
+                except PermissionError:            # a Mac's privacy protection: list it, say how to let the app in
+                    entry |= {"unreadable": True, "error": desktop.unreadable_folder(d)}
+                    out.append(entry)
+                    continue
                 if entry["has_manifest"]:
                     try:
                         entry["items"] = len(items(self.session(d.name).rows))
@@ -448,6 +456,10 @@ class ReviewServer:
         if not config.is_batch_folder(paths.root) or _same_place_key(paths.root) in {
                 _same_place_key(config.PRODUCT_IMAGE_DIR), _same_place_key(config.DATA_DIR), _same_place_key(Path.home())}:
             raise ValueError(f"{paths.root} is not a batch folder - nothing was deleted")
+        try:                                   # a folder the app cannot look into: it cannot say what would go
+            next(paths.raw.iterdir(), None)
+        except PermissionError:
+            raise ValueError(desktop.unreadable_folder(paths.root) + " Then you can delete it.") from None
         with self.lock:
             busy = (self.group_state.get(paths.batch, {}).get("running")
                     or self.white_state.get(paths.batch, {}).get("running")

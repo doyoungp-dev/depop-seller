@@ -22,7 +22,7 @@ import threading
 
 from . import config
 from .describe import _kill_tree, find_claude_cli, subscription_env
-from .desktop import no_console
+from .desktop import no_console, unreadable_folder
 
 log = logging.getLogger(__name__)
 
@@ -239,8 +239,12 @@ def environment() -> dict:
     usual = config.PRODUCT_IMAGE_DIR.resolve()
     batch_list = []
     for d in reversed(batches):                                  # most recently used first, like Batches
-        photos = sum(1 for p in (d / "raw_image").iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES)
-        batch_list.append({"name": d.name, "folder": str(d), "photos": photos, "elsewhere": d.parent.resolve() != usual})
+        entry = {"name": d.name, "folder": str(d), "photos": 0, "elsewhere": d.parent.resolve() != usual}
+        try:
+            entry["photos"] = sum(1 for p in (d / "raw_image").iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES)
+        except PermissionError:      # one folder the system keeps the app out of must not break the whole page
+            entry |= {"unreadable": True, "error": unreadable_folder(d)}
+        batch_list.append(entry)
     return {
         "batch_list": batch_list,                                # only batches whose folder is there
         "batches_elsewhere": sum(1 for b in batch_list if b["elsewhere"]),

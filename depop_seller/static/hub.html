@@ -187,29 +187,32 @@ function batchCard(b) {
   const card = el('section', 'batch');
   card.id = 'batch-' + encodeURIComponent(b.name);
 
-  if (b.photos) {
+  if (b.photos && !b.unreadable) {
     const img = el('img', 'cover');
     img.loading = 'lazy';
     img.alt = '';
     img.src = '/batches/cover?batch=' + encodeURIComponent(b.name);
     card.appendChild(img);
   } else {
-    card.appendChild(el('div', 'cover empty', 'no photos yet'));
+    card.appendChild(el('div', 'cover empty', b.unreadable ? 'cannot open its folder' : 'no photos yet'));
   }
 
   const mid = el('div');
   const h = el('h3');
   h.appendChild(el('span', null, b.name));
   h.appendChild(el('span', 'pill ' + (b.has_manifest ? 'ready' : 'todo'),
-                   b.has_manifest ? 'grouped' : b.photos ? 'not grouped yet' : 'no photos'));
+                   b.unreadable ? 'cannot open' : b.has_manifest ? 'grouped' : b.photos ? 'not grouped yet' : 'no photos'));
   mid.appendChild(h);
-  const bits = [`${b.photos} photo${b.photos === 1 ? '' : 's'}`];
-  if (b.has_manifest) bits.push(`${b.items} items`, `${b.listed} listed`);
-  bits.push('updated ' + b.updated);
-  mid.appendChild(el('div', 'muted', bits.join('  ·  ')));
+  if (!b.unreadable) {                 // a folder the system keeps the app out of has nothing to count
+    const bits = [`${b.photos} photo${b.photos === 1 ? '' : 's'}`];
+    if (b.has_manifest) bits.push(`${b.items} items`, `${b.listed} listed`);
+    bits.push('updated ' + b.updated);
+    mid.appendChild(el('div', 'muted', bits.join('  ·  ')));
+  }
   if (b.elsewhere || !b.photos) {
     const where = el('div', 'where');
-    where.append(b.photos ? 'Kept in ' : 'Put its photos in ', el('code', null, b.photos ? b.folder : b.photo_folder));
+    const full = b.photos || b.unreadable;
+    where.append(full ? 'Kept in ' : 'Put its photos in ', el('code', null, full ? b.folder : b.photo_folder));
     where.title = 'Open folder shows it';
     mid.appendChild(where);
   }
@@ -232,7 +235,8 @@ function batchCard(b) {
 
   const add = el('button', b.photos ? '' : 'primary', 'Add photos');
   add.onclick = () => pickFiles(b.name);
-  if (!b.photos) main.appendChild(add); else more.appendChild(add);
+  if (b.unreadable) { /* adding photos would fail until the seller lets the app in */ }
+  else if (!b.photos) main.appendChild(add); else more.appendChild(add);
   if (b.photos && !b.has_manifest) {
     const group = el('button', 'primary', `Group with Claude (about $${cost(b.photos)})`);
     group.onclick = () => startGroup(b, group, track, fill, note);
@@ -251,11 +255,13 @@ function batchCard(b) {
   open.onclick = () => post('/batches/open', { name: b.name });
   const del = el('button', 'danger', 'Delete batch');
   del.onclick = () => askToDelete(b);
-  more.append(fromFolder, rename, open, del);
+  // a folder the system keeps the app out of: nothing can be added or renamed, and Delete waits until the app
+  // can see what is in it again (the dialog could not say what would go)
+  if (b.unreadable) more.append(open); else more.append(fromFolder, rename, open, del);
   tools.append(main, more);
   card.appendChild(tools);
 
-  bindDrop(card, b.name, note);
+  if (!b.unreadable) bindDrop(card, b.name, note);
   return card;
 }
 
