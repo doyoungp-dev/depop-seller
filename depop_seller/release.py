@@ -38,7 +38,9 @@ from pathlib import Path
 
 from . import config, installer, share, updates
 
-VERSION_FILES = ("pyproject.toml", "depop_seller/__init__.py", "Depop Seller.app/Contents/Info.plist", "README.md")
+# Not the Mac app's Info.plist: the app is signed as it is committed, and a release must not change
+# a byte of it - macOS would then stop recognising it and forget its Desktop permission.
+VERSION_FILES = ("pyproject.toml", "depop_seller/__init__.py", "README.md")
 DIST = "dist"                                       # gitignored; the zip is built here
 MAC_ASSET = "DepopSeller-Mac.zip"                   # what the README's Mac button downloads
 MAC_FOLDER = "Depop Seller"                         # the folder a Mac user sees once it unzips
@@ -93,9 +95,6 @@ def set_version(root: Path, version: str) -> list[str]:
     rules = {
         "pyproject.toml": (r'(?m)^version = "[^"]*"', f'version = "{version}"'),
         "depop_seller/__init__.py": (r'__version__ = "[^"]*"', f'__version__ = "{version}"'),
-        "Depop Seller.app/Contents/Info.plist": (
-            r"(<key>CFBundle(?:ShortVersionString|Version)</key>\s*<string>)[^<]*(</string>)",
-            rf"\g<1>{version}\g<2>"),
         # The download buttons carry the version in their own address. A badge that looks the
         # version up stayed stale on the project page, because GitHub keeps its own copy of
         # README images; a new address per release is a picture no cache has seen.

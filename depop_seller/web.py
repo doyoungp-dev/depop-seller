@@ -180,17 +180,6 @@ class ReviewHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(length) or b"{}")
 
-    def _installed_app(self) -> dict:
-        """For Settings: whether to offer "Install as an app" (a Mac with a Chromium browser), and
-        whether it is installed already - in which case the launcher opens it (desktop.app_window)."""
-        exe = desktop.app_browser()
-        # the launcher always opens 127.0.0.1, so the installed app lives there even if this page is on localhost
-        port = urlsplit(f"http://{self.headers.get('Host') or ''}").port or 8765
-        origin = f"http://127.0.0.1:{port}"
-        return {"offer": desktop.offers_install(),
-                "installed": exe is not None and desktop.offers_install()
-                and desktop.installed_profile(exe, origin) is not None}
-
     def _route(self) -> tuple[str, str | None]:
         parts = urlsplit(self.path)
         values = parse_qs(parts.query).get("batch")
@@ -245,7 +234,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
             elif path == "/settings/state":
                 from . import settings as app_settings
-                self._json(app_settings.state() | {"app": self._installed_app()})
+                self._json(app_settings.state())
             elif path == "/settings/uninstall/plan":
                 from . import uninstall
                 query = parse_qs(urlsplit(self.path).query)
