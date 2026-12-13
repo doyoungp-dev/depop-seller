@@ -284,7 +284,7 @@ async function load() {
   const batchBody = $('batch-paths');
   batchBody.innerHTML = '';
   e.batch_list.forEach(b => batchBody.appendChild(pathRow(b.name, b.folder,
-    `${b.photos} photo${b.photos === 1 ? '' : 's'} · ` + (b.elsewhere ? 'kept somewhere else you chose' : 'in the usual place'), b.name)));
+    b.error ? b.error : `${b.photos} photo${b.photos === 1 ? '' : 's'} · ` + (b.elsewhere ? 'kept somewhere else you chose' : 'in the usual place'), b.name)));
   let bn = e.batch_list.length ? '' : 'No batches yet - make one on the Batches tab.';
   if (e.batches_missing) bn += (bn ? ' ' : '') + `${e.batches_missing} batch${e.batches_missing === 1 ? '' : 'es'} cannot be found right now (moved, or on a drive that is not plugged in) - see the Batches tab.`;
   note('batch-note', bn, e.batches_missing ? 'warn' : '');

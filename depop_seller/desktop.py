@@ -188,6 +188,20 @@ def app_window(url: str, *, size: tuple[int, int] = WINDOW_SIZE) -> str:
     return exe.stem if sys.platform == "win32" else exe.name
 
 
+def unreadable_folder(path: Path) -> str:
+    """What to tell the seller when the system will not let the app read a batch's folder.
+
+    On a Mac this is the privacy protection on Desktop, Documents, Downloads and outside drives: the
+    app is only let in once the seller allows it, and that permission can be lost when the app
+    changes (an update). Without this, one such folder broke the whole Batches and Settings pages."""
+    if sys.platform == "darwin":
+        return ("Your Mac is not letting Depop Seller open this batch's folder. Open System Settings > "
+                "Privacy & Security > Files and Folders, find Depop Seller and switch on the folder it is in "
+                "(for example Desktop Folder), then close Depop Seller and open it again.")
+    return (f"Depop Seller is not allowed to open this batch's folder ({path}). Check that your account "
+            "can open it, then close Depop Seller and open it again.")
+
+
 def open_folder(path: Path) -> None:
     """Show a folder in Explorer / Finder / the Linux file manager."""
     path = Path(path)

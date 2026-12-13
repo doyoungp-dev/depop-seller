@@ -316,6 +316,37 @@ def test_settings_lists_each_batch_where_it_is(batch, desk: Path, tmp_path: Path
     assert env["batches_elsewhere"] == 1 and env["batches_missing"] == 1 and env["photos"] == 8
 
 
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_a_folder_the_system_keeps_the_app_out_of_does_not_break_batches_or_settings(
+        batch, desk: Path, monkeypatch, platform: str):
+    """A Mac's privacy protection (Desktop, Documents, ...) refuses to list a batch folder kept there.
+    That once made /batches and /settings/state fail outright, which hid every Settings panel -
+    "Install as an app" included. The batch is still listed, with how to let the app in."""
+    from depop_seller import settings
+
+    server = ReviewServer()
+    server.new_batch("Autumn knits", str(desk))
+    blocked = desk / "Autumn knits"
+    real_iterdir = Path.iterdir
+
+    def iterdir(self: Path):
+        if self == blocked or self.parent == blocked:
+            raise PermissionError(1, "Operation not permitted", str(self))
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr(desktop.sys, "platform", platform)
+
+    listed = {b["name"]: b for b in server.batches()["batches"]}
+    assert listed["20990101"]["photos"] == 8 and "error" not in listed["20990101"]
+    assert listed["Autumn knits"]["photos"] == 0
+    hint = "Privacy & Security" if platform == "darwin" else "not allowed"
+    assert hint in listed["Autumn knits"]["error"]
+
+    env = {b["name"]: b for b in settings.environment()["batch_list"]}
+    assert env["20990101"]["photos"] == 8 and hint in env["Autumn knits"]["error"]
+
+
 def test_claude_code_is_found_where_the_windows_app_keeps_it_now(tmp_path: Path, monkeypatch):
     """After a Claude app update on Windows, Claude Code moved out of the packaged app's
     LocalCache into LOCALAPPDATA / Claude-Data / claude_<id> / claude-code / <version> / <build> / claude.exe.
