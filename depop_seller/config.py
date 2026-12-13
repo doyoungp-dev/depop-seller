@@ -261,7 +261,16 @@ def batch_dirs() -> list[Path]:
     for name, root in batches_elsewhere().items():
         if name not in dirs and root.name == name and is_batch_folder(root):
             dirs[name] = root
-    return sorted(dirs.values(), key=lambda p: ((p / "raw_image").stat().st_mtime, p.name))
+    return sorted(dirs.values(), key=lambda p: (_mtime(p / "raw_image"), p.name))
+
+
+def _mtime(path: Path) -> float:
+    """When a folder last changed, or 0 when the system will not say (a Mac's privacy protection):
+    one such folder must not break every list of batches."""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def missing_batches() -> dict[str, Path]:

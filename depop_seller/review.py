@@ -349,7 +349,7 @@ class ReviewServer:
                         "sorted": sum(1 for p in b.sort_image.glob("*.jpg")) if b.sort_image.is_dir() else 0,
                     }
                 except PermissionError:            # a Mac's privacy protection: list it, say how to let the app in
-                    entry["error"] = desktop.unreadable_folder(d)
+                    entry |= {"unreadable": True, "error": desktop.unreadable_folder(d)}
                     out.append(entry)
                     continue
                 if entry["has_manifest"]:

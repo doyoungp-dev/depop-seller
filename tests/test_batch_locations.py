@@ -339,7 +339,7 @@ def test_a_folder_the_system_keeps_the_app_out_of_does_not_break_batches_or_sett
 
     listed = {b["name"]: b for b in server.batches()["batches"]}
     assert listed["20990101"]["photos"] == 8 and "error" not in listed["20990101"]
-    assert listed["Autumn knits"]["photos"] == 0
+    assert listed["Autumn knits"]["photos"] == 0 and listed["Autumn knits"]["unreadable"] is True
     hint = "Privacy & Security" if platform == "darwin" else "not allowed"
     assert hint in listed["Autumn knits"]["error"]
 

@@ -243,7 +243,7 @@ def environment() -> dict:
         try:
             entry["photos"] = sum(1 for p in (d / "raw_image").iterdir() if p.is_file() and p.suffix.lower() in PHOTO_SUFFIXES)
         except PermissionError:      # one folder the system keeps the app out of must not break the whole page
-            entry["error"] = unreadable_folder(d)
+            entry |= {"unreadable": True, "error": unreadable_folder(d)}
         batch_list.append(entry)
     return {
         "batch_list": batch_list,                                # only batches whose folder is there
