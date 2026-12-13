@@ -75,26 +75,31 @@ of habit.
 
 ### Dolls, toys and collectibles
 
-Short and factual, with one blank line before and after the condition. No Brand, Size, Material,
-Color or Measurements lines, no vibe line and no hashtags.
+Short: what it is for a collector, and its condition. Buyers search by brand, collection and
+character, and they can see the doll in the photos, so **never describe colours, materials, the
+outfit, hair or style**. No Brand, Size, Material, Color or Measurements lines, no vibe line and no
+hashtags. One blank line before and after the condition.
 
 ```
-[Brand] [character / line] [item] ([generation, edition or year]) in [main colours].
-[What comes with it - box, pets, accessories, extras - then the outfit or notable details.]
+[Brand] [collection / line] [character] [doll, figure, playset ...] ([generation, edition or year]).
+[Collector notes in one sentence: collectable, boxed / never removed from box / never played with, complete or what is missing.]
 
 Condition: [your condition wording]
 
 Bundle for a discount!
 ```
 
-Line 1 names it the way collectors search: brand, character or line, what it is (doll, figure,
-playset), the generation, edition or year in brackets when known, and the main colours.
+Line 1 names it the way collectors search: brand, collection or line, character, what it is, and the
+generation, edition or year in brackets when known.
 
-Line 2 lists what is included first (in the box, accessories, pets, stands, papers), then what the
-doll or figure is wearing or notable details, in one or two sentences.
+Line 2 is what a collector cares about: that it is a collectable, whether it is boxed, never
+removed from its box or never played with, and whether it is complete with its original
+accessories (say "complete with all original accessories" rather than listing them; name a pet or
+companion only when it is part of the set's name). Only what the photos and facts show.
 
 `Condition:` your own wording, verbatim - collectors' shorthand is fine (NIB = new in box, NRFB =
-never removed from box, open box, loose, played with). Missing pieces and flaws are named plainly.
+never removed from box, open box, loose, played with) - and say "excellent" when it is. Missing
+pieces and flaws are named plainly.
 
 ## The fields (clothing)
 
@@ -173,9 +178,9 @@ XS-S mannequin shown for fit reference.
 Bundle for a discount. Skirt not included.
 #90s #90sfashion #minimalist #vintage
 
-Polly Pocket Starlight Castle playset (1990s) in pink and purple.
-Comes with two Polly figures, the castle's working light-up tower, carriage and horse. Folds shut into a compact with its clasp intact.
+Polly Pocket Starlight Castle playset (1990s).
+Vintage collectable, out of box and lightly played with; one Polly figure is missing, everything else is original.
 
-Condition: Preowned, light play wear, one figure missing
+Condition: Preowned, very good, light play wear
 
 Bundle for a discount!

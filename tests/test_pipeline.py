@@ -586,6 +586,7 @@ def test_style_template_matches_the_draft_contract_and_holds_nobody_s_shop():
     assert "### Clothing" in style and "### Dolls, toys and collectibles" in style
     toys = style.split("### Dolls, toys and collectibles")[1].split("```")[1]
     assert "Condition:" in toys and "Brand:" not in toys and "#" not in toys
+    assert "colour" not in toys and "[collection / line] [character]" in toys     # collectors, not colours
 
 
 def test_personal_style_starts_from_the_template_and_is_never_overwritten(tmp_path: Path, monkeypatch):
