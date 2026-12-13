@@ -128,7 +128,7 @@ real bug turned up too: a merge in the same command switched off the commit priv
 **What changed.** Everything up to the merge stays automatic, and a person approves every change
 that reaches `main` - the industry norm (since 2026-12-12, every release instead: see the next entry). The guard now asks before any merge however it is spelled
 and any push to `main`, stops `--admin` and `--auto`, and runs every check on every command, keeping
-the strictest answer. Tests: `test_every_merge_and_every_push_to_main_waits_for_the_owner`,
+the strictest answer. Tests: `test_api_writes_and_every_push_to_main_wait_for_the_owner`,
 `test_one_part_of_a_command_cannot_switch_off_another_check`.
 
 Three more fresh reviews of the new guard each found more ways a command could slip past it (a
@@ -144,19 +144,22 @@ without the owner deciding, so re-reviews are now capped at two (CLAUDE.md).
 
 ## Approving every merge wore the owner out
 
-**What happened (2026-12-12).** After the entry above, the owner approved every merge, every release
-twice, and - because the shared settings allowed no command - most shell commands as well. For one
+**What happened (2026-12-12).** After the entry above, the owner approved every merge and every release,
+and - because the shared settings allowed no command - most shell commands as well. For one
 person that was a stream of prompts, and prompts that come all day get clicked through rather than
 read. The approvals that mattered were buried among ones that protected nothing.
 
 **What changed.** The person's approval moved to the release, the one step that reaches users
 (`docs/decisions/0005-the-owner-approves-releases-not-merges.md`). Routine commands and ordinary
-merges run unasked; a merge still needs both CI checks (enforced by GitHub) and a clean independent
-review (`CLAUDE.md`), and the owner approves each release on GitHub. Unlike the "safe files" idea
-above, no file list decides anything: every change takes the same path. Editing the settings, the
-guard or CI always asks, so the agent cannot loosen its own rules unseen.
-Tests: `test_an_ordinary_merge_runs_because_github_waits_for_the_checks`,
-`test_routine_work_runs_freely_but_the_agent_cannot_quietly_loosen_its_own_rules`.
+merges run unasked, on the Mac and Windows alike; the owner approves each release. Unlike the "safe
+files" idea above, no file list decides anything: every change takes the same path.
+The independent review of this very change found that the first version trusted GitHub to hold the
+checks, when branch protection does not bind the owner's admin account; the guard now reads the
+checks on GitHub itself before a merge runs unasked. It also found the release had lost its prompt
+on the computer while pushing straight to `main`, and that the allow list only covered the Mac.
+Tests: `test_a_merge_runs_by_itself_once_github_shows_both_checks_passed`,
+`test_a_merge_the_guard_cannot_confirm_waits_for_the_owner`,
+`test_routine_work_runs_freely_and_editing_the_rules_or_ci_asks`.
 
 **Lesson.** An approval is only a safeguard if it gets read. Put the person where users are
 reached, keep the hard gates in GitHub, and make the prompts rare enough to mean something.

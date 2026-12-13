@@ -6,10 +6,12 @@ description: Publish a new Depop Seller release to its users, from Windows or th
 # Release Depop Seller
 
 A release reaches every installed copy through **Check for updates**, so it is never a side effect of
-other work: run it only when the owner asks for a release. The owner approves once, on GitHub: the
-`release` environment waits for them before anything is published. That approval is the one person's
-check on everything merged since the last release (merges themselves are automatic, after CI and a
-clean independent review), so the notes they read before it must say what really changed.
+other work: run it only when the owner asks for a release. The owner says yes twice:
+`.claude/hooks/guard.py` asks before `release` runs (it pushes its own commit straight to `main`),
+and GitHub's `release` environment waits for the owner's approval before anything is published.
+That approval is the one person's check on everything merged since the last release (merges
+themselves are automatic, after CI and a clean independent review), so the notes they read before
+it must say what really changed.
 
 Either machine works: `release` only checks, sets the version, commits, tags and pushes. The tag
 starts `.github/workflows/release.yml`, which tests on Windows and macOS, builds the three files on a
@@ -40,7 +42,8 @@ fresh Windows machine and publishes them once approved.
 6. `python -m depop_seller release X.Y.Z --notes "<notes>" --dry-run` (`.venv/bin/python` on the Mac,
    `.venv\Scripts\python.exe` on Windows), then fix every `!` line it reports. It builds the zips
    locally but publishes nothing.
-7. Once the owner is happy with the notes: the same command without `--dry-run`. It commits `Release X.Y.Z` (versions,
+7. Once the owner is happy with the notes: the same command without `--dry-run` (the guard asks
+   the owner first). It commits `Release X.Y.Z` (versions,
    README buttons, `CHANGELOG.md`), tags, and pushes `main` and the tag. Every step can be re-run
    after a failure.
 8. Tell the owner the release is waiting for them: on GitHub, Actions → **release** → the run for
