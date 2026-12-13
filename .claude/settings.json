@@ -22,7 +22,6 @@
       "Bash(gh pr list:*)",
       "Bash(gh pr diff:*)",
       "Bash(gh pr checks:*)",
-      "Bash(gh pr merge:*)",
       "Bash(gh run list:*)",
       "Bash(gh run view:*)",
       "Bash(gh run watch:*)",
@@ -47,7 +46,6 @@
       "PowerShell(gh pr list *)",
       "PowerShell(gh pr diff *)",
       "PowerShell(gh pr checks *)",
-      "PowerShell(gh pr merge *)",
       "PowerShell(gh run list *)",
       "PowerShell(gh run view *)",
       "PowerShell(gh run watch *)",
@@ -57,7 +55,13 @@
       "PowerShell(.venv\\Scripts\\python.exe -m pytest *)",
       "PowerShell(.venv\\Scripts\\ruff.exe check *)",
       "PowerShell(.venv\\Scripts\\mypy.exe *)",
-      "PowerShell(.venv/Scripts/python.exe -m pytest *)"
+      "PowerShell(.venv/Scripts/python.exe -m pytest *)",
+      "Bash(.venv/bin/python .claude/hooks/merge.py:*)",
+      "Bash(python3 .claude/hooks/merge.py:*)",
+      "Bash(python .claude/hooks/merge.py:*)",
+      "PowerShell(.venv\\Scripts\\python.exe .claude\\hooks\\merge.py *)",
+      "PowerShell(.venv/Scripts/python.exe .claude/hooks/merge.py *)",
+      "PowerShell(python .claude/hooks/merge.py *)"
     ],
     "ask": [
       "Edit(./.claude/**)",
@@ -81,7 +85,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "P=\"$CLAUDE_PROJECT_DIR/.venv/bin/python\"; [ -x \"$P\" ] || P=\"$CLAUDE_PROJECT_DIR/.venv/Scripts/python.exe\"; [ -x \"$P\" ] || P=python3; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"",
+            "command": "P=\"$CLAUDE_PROJECT_DIR/.venv/bin/python\"; [ -x \"$P\" ] || P=\"$CLAUDE_PROJECT_DIR/.venv/Scripts/python.exe\"; [ -x \"$P\" ] || P=python3; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\" || { echo \"The repo's guard could not run, so this command is stopped. Check that the project's .venv exists (python -m venv .venv).\" >&2; exit 2; }",
             "timeout": 30,
             "statusMessage": "Checking the command against the repo's rules"
           }

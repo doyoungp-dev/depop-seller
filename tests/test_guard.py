@@ -21,12 +21,6 @@ _spec.loader.exec_module(guard)
 FAKE_KEY = "sk-ant-api" + "03-" + "x" * 30          # built here so no key-shaped text sits in the repo
 
 
-@pytest.fixture(autouse=True)
-def _no_github(monkeypatch):
-    """The guard asks GitHub whether a merge's checks passed; tests never reach GitHub."""
-    monkeypatch.setattr(guard, "_gh", lambda cwd, *args: "")
-
-
 @pytest.mark.parametrize("command", ["git push --force origin main", "git push -f", "git push origin +main",
                                      "git push --force-with-lease", "cd x && git push -uf origin main"])
 def test_a_force_push_is_stopped(command, tmp_path: Path):
@@ -96,71 +90,19 @@ def test_naming_the_repo_s_own_folder_in_the_command_is_fine_but_nothing_else_pe
     '"C:/Program Files/GitHub CLI/gh.exe" pr merge 7 --squash',                 # a full path, quoted
     "gh.exe pr merge 7",
     "gh pr -R doyoungp-dev/depop-seller merge 7",                                # flags before the subcommand
+    "gh pr merge 9 -Rsomeorg/repo", "GH_REPO=someorg/work gh pr merge 9",         # spellings that once slipped past
     "gh pr merge 3 --squash && gh pr merge 9 --squash",                          # more than one
-    'cd "{repo}" && gh pr merge 8 --squash --delete-branch && git switch -q main && git pull -q',
 ])
-def test_a_merge_runs_by_itself_once_github_shows_both_checks_passed(command, tmp_path: Path, monkeypatch):
-    asked: list[str] = []
-    monkeypatch.setattr(guard, "in_this_repo", lambda cwd: True)
-    monkeypatch.setattr(guard, "checks_passed", lambda number, cwd: asked.append(number) or True)
-    assert guard.decide(command.format(repo=tmp_path), str(tmp_path), tmp_path) is None
-    assert asked                                                                 # GitHub was asked first
-
-
-@pytest.mark.parametrize("command", [
-    "gh pr merge 7 --squash",                                                    # checks pending or failed
-    "gh pr merge --squash",                                                      # no number: the current branch
-    "gh pr merge my-branch --squash",
-    "gh pr merge 7 -R someone/else --squash", "gh pr merge 7 --repo=someone/else",
-    "cd ../elsewhere && gh pr merge 7 --squash",
-    "git push && gh pr merge 7 --squash",                                        # the checks are for an older commit
-    "gh pr merge 7 --squash; git push origin my-change",
-    "GH_REPO=someone/else gh pr merge 7 --squash",                               # gh's own setting for the repo
-    "export GH_REPO=someone/else; gh pr merge 7 --squash", "$env:GH_REPO='someone/else'; gh pr merge 7 --squash",
-])
-def test_a_merge_the_guard_cannot_confirm_waits_for_the_owner(command, tmp_path: Path, monkeypatch):
-    # GitHub says the checks passed everywhere except the first case, so each other reason asks by itself
-    monkeypatch.setattr(guard, "in_this_repo", lambda cwd: True)
-    monkeypatch.setattr(guard, "checks_passed", lambda number, cwd: command != "gh pr merge 7 --squash")
+def test_a_plain_merge_always_waits_for_the_owner(command, tmp_path: Path):
+    """Reading command text cannot tell a safe merge from an unsafe one (docs/LESSONS.md); the merge
+    script (tests/test_merge.py) is the one way to merge unasked."""
     decision, reason = guard.decide(command, str(tmp_path), tmp_path)
-    assert decision == "ask" and "owner" in reason
+    assert decision == "ask" and "owner" in reason and "merge.py" in reason
 
 
-def test_a_merge_from_a_folder_that_is_not_this_repo_waits_for_the_owner(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(guard, "checks_passed", lambda number, cwd: True)
-    repo = _repo(tmp_path)
-    assert guard.decide("gh pr merge 7 --squash", str(repo), tmp_path)[0] == "ask"          # no remote at all
-    for url, ours in (("https://github.com/someorg/work.git", False), ("git@github.com:doyoungp-dev/depop-seller.git", True),
-                      ("https://github.com/doyoungp-dev/depop_seller", True)):
-        subprocess.run(["git", "remote", "remove", "origin"], cwd=repo, capture_output=True)
-        subprocess.run(["git", "remote", "add", "origin", url], cwd=repo, check=True, capture_output=True)
-        assert guard.in_this_repo(str(repo)) is ours, url
-
-
-def _pr(state="OPEN", merge_state="CLEAN", head="abc123", **checks):
-    rollup = [{"name": name, "status": "COMPLETED", "conclusion": result} for name, result in checks.items()]
-    return json.dumps({"state": state, "mergeStateStatus": merge_state, "statusCheckRollup": rollup,
-                       "headRefName": "my-change", "headRefOid": head})
-
-
-@pytest.mark.parametrize(("answer", "passed"), [
-    (_pr(**{"windows-latest": "SUCCESS", "macos-latest": "SUCCESS"}), True),
-    (_pr(merge_state="UNKNOWN", **{"windows-latest": "SUCCESS", "macos-latest": "SUCCESS"}), False),
-    (_pr(merge_state="BLOCKED", **{"windows-latest": "SUCCESS", "macos-latest": "SUCCESS"}), False),
-    (_pr(state="MERGED", **{"windows-latest": "SUCCESS", "macos-latest": "SUCCESS"}), False),
-    (_pr(**{"windows-latest": "SUCCESS", "macos-latest": None}), False),         # still running
-    (_pr(**{"windows-latest": "SUCCESS", "macos-latest": "FAILURE"}), False),
-    (_pr(**{"windows-latest": "SUCCESS"}), False),                               # one check missing
-    (_pr(head="older1", **{"windows-latest": "SUCCESS", "macos-latest": "SUCCESS"}), False),   # GitHub behind a push
-    ("", False), ("not json", False), ("[]", False),                            # GitHub unreachable or odd
-])
-def test_the_guard_reads_both_required_checks_from_github(answer, passed, monkeypatch):
-    seen: list[tuple[str, ...]] = []
-    monkeypatch.setattr(guard, "_gh", lambda cwd, *args: seen.append(args) or answer)
-    # this computer last pushed abc123 to the branch
-    monkeypatch.setattr(guard, "_git", lambda cwd, *args: "abc123\n" if args[-1] == "refs/remotes/origin/my-change" else "")
-    assert guard.checks_passed("9", ".") is passed
-    assert seen[0][:3] == ("pr", "view", "9") and "doyoungp-dev/depop-seller" in seen[0]
+def test_the_merge_script_is_left_to_check_for_itself(tmp_path: Path):
+    for command in (".venv/bin/python .claude/hooks/merge.py 9", "python .claude/hooks/merge.py 9"):
+        assert guard.decide(command, str(tmp_path), tmp_path) is None, command
 
 
 @pytest.mark.parametrize("command", [
@@ -228,7 +170,8 @@ def test_a_pull_request_carrying_the_home_folder_or_a_key_is_stopped(tmp_path: P
                     f'gh pr comment 9 --body "key {FAKE_KEY}"', f'gh issue create --title "{home}"'):
         decision, reason = guard.decide(command, str(tmp_path), home)
         assert decision == "deny" and str(home) not in reason and FAKE_KEY not in reason, command
-    for command in ("gh pr create --title Fix --body-file missing.md", "gh pr create --title Fix --body-file -"):
+    for command in ("gh pr create --title Fix --body-file missing.md", "gh pr create --title Fix --body-file -",
+                    'gh pr create --title t --body "$(cat leaky.md)"', "gh pr edit 9 --body `cat leaky.md`"):
         assert guard.decide(command, str(tmp_path), home)[0] == "ask", command
 
 
@@ -258,6 +201,8 @@ def test_the_shared_settings_run_the_guard_and_keep_the_key_file_unreadable():
     settings = json.loads((config.PROJECT_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
     hooks = settings["hooks"]["PreToolUse"]
     assert any("Bash" in h["matcher"] and any("guard.py" in x["command"] for x in h["hooks"]) for h in hooks)
+    # a guard that cannot run stops the command (exit 2) rather than letting the allow list wave it through
+    assert all(x["command"].rstrip().endswith("exit 2; }") for h in hooks for x in h["hooks"] if "guard.py" in x["command"])
     assert {"Read(./.env)", "Edit(./.env)", "Read(~/DepopSeller/.env)"} <= set(settings["permissions"]["deny"])
     assert settings["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
 
@@ -269,7 +214,9 @@ def test_routine_work_runs_freely_and_editing_the_rules_or_ci_asks():
     the guard does not see: it is a seatbelt, and GitHub holds the hard gates.)"""
     permissions = json.loads((config.PROJECT_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
     allow = permissions["allow"]
-    assert {"Bash(git commit:*)", "Bash(gh pr merge:*)", "PowerShell(git commit *)", "PowerShell(gh pr merge *)"} <= set(allow)
+    assert {"Bash(git commit:*)", "Bash(.venv/bin/python .claude/hooks/merge.py:*)", "PowerShell(git commit *)",
+            "PowerShell(.venv\\Scripts\\python.exe .claude\\hooks\\merge.py *)"} <= set(allow)
+    assert not any("pr merge" in rule for rule in allow)                       # merging goes through the script
     for tool in ("Bash", "PowerShell"):                                         # the same list on both systems
         assert len([r for r in allow if r.startswith(tool + "(git ")]) >= 8, tool
     for too_broad in ("Bash", "Bash(*)", "Bash(python:*)", "Bash(python3:*)", "Bash(sh:*)", "Bash(bash:*)",

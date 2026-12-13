@@ -7,15 +7,11 @@
 - A person approves every release, because a release is what reaches installed copies: `release`
   (which pushes its own commit straight to `main`) and `gh release` changes ask, and GitHub's
   `release` environment waits for the owner again before anything is published.
-- An ordinary `gh pr merge <number>` runs only when the guard has itself read on GitHub that both
-  required checks (Windows and macOS) passed on the pull request's latest commit. Branch protection
-  does not bind the owner's admin account, so this is checked here rather than trusted to GitHub;
-  Claude also merges only after a clean independent review (CLAUDE.md). A merge the guard cannot
-  confirm - checks pending or failed, no number, another repo (`-R`, `GH_REPO`, another folder), a
-  push in the same command, GitHub's latest commit differing from the one this computer last
-  pushed, GitHub unreachable - asks. Skipping the checks (--admin) or turning on auto-merge (--auto) is stopped.
-  A GitHub API call that writes, a push that may reach `main` and a pushed version tag need the
-  owner's yes.
+- A merge asks the owner however it is spelled (`gh pr merge`, a GitHub API call that writes). The
+  one way Claude merges unasked is `.claude/hooks/merge.py <number>`, which takes nothing but the
+  number and checks the facts on GitHub itself; reading command text cannot (docs/LESSONS.md).
+  Skipping the checks (--admin) or turning on auto-merge (--auto) is stopped. A push that may reach
+  `main` and a pushed version tag need the owner's yes.
 
 Every check runs on every command and the strictest answer wins (stop, then ask, then run).
 
@@ -43,14 +39,11 @@ FLAGS = r"(?:-\S+(?:\s+[^-\s]\S*)?\s+)*"          # flags, some with a value: -R
 MERGE = re.compile(GH + r"\s+" + FLAGS + r"pr\s+" + FLAGS + r"merge\b")
 API = re.compile(GH + r"\s+api\b(?P<rest>[^;&|\n]*)")
 BYPASS = re.compile(r"\s--(?:admin|auto)\b")
-REPO = "doyoungp-dev/depop-seller"
-REQUIRED_CHECKS = ("windows-latest", "macos-latest")       # main's branch protection requires both
-# what may follow `gh pr merge` before the pull request's number: flags that take no value
-MERGE_TARGET = re.compile(r"^(?:\s+(?:--squash|--merge|--rebase|--delete-branch|-[sdmr]+))*\s+[\"']?(\d+)[\"']?(?=\s|$)")
 # text that becomes public on GitHub: a pull request's title and description, comments, reviews
 POST = re.compile(GH + r"\s+" + FLAGS + r"(?:pr|issue)\s+" + FLAGS + r"(?:create|edit|comment|review)\b")
+# text the guard cannot read: a command substitution, $(...) or `...`
+SUBSTITUTION = re.compile(r"\$\(|`[^`\n]+`")
 BODY_FILE = re.compile(r"(?:^|\s)(?:--body-file|-F)(?:\s+|=)[\"']?([^\"'\s;&|]+)")
-OTHER_REPO = re.compile(r"(?:^|\s)(?:-R|--repo)[\s=]+[\"']?(?!" + re.escape(REPO) + r"[\"'\s]|" + re.escape(REPO) + r"$)\S")
 # `git push` as the command run - git, git.exe or a quoted path, global options, then `push` - so
 # `git log --grep push` or a commit message about pushing is not taken for one
 PUSH = re.compile(r"\bgit(?:\.exe)?[\"']?\s+(?P<globals>(?:(?:-C|-c)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*)"
@@ -178,66 +171,6 @@ def pushes_main(rest: str, cwd: str, elsewhere: bool = False) -> str | None:
     return None
 
 
-def _gh(cwd: str, *args: str) -> str:
-    try:
-        done = subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return done.stdout if done.returncode == 0 else ""
-
-
-def in_this_repo(cwd: str) -> bool:
-    """Whether the folder the command runs in is a clone of this repo, so `gh` acts on it."""
-    url = _git(cwd, "remote", "get-url", "origin").strip()
-    return bool(re.search(r"github\.com[:/]doyoungp-dev/depop[-_]seller(?:\.git)?/?$", url))
-
-
-def checks_passed(number: str, cwd: str) -> bool:
-    """Whether pull request `number` is open, mergeable, and both required checks passed on its latest
-    commit, as GitHub reports it right now - and that commit is the one this computer last saw on the
-    branch (`origin/<branch>`), so a push GitHub has not caught up with yet cannot slip through on the
-    previous commit's checks. Anything unreadable counts as not passed."""
-    try:
-        pr = json.loads(_gh(cwd, "pr", "view", number, "--repo", REPO,
-                            "--json", "state,mergeStateStatus,statusCheckRollup,headRefName,headRefOid"))
-    except ValueError:
-        return False
-    if not isinstance(pr, dict) or pr.get("state") != "OPEN" or pr.get("mergeStateStatus") not in (
-            "CLEAN", "HAS_HOOKS", "UNSTABLE", "BEHIND"):
-        return False
-    head, branch = str(pr.get("headRefOid") or ""), str(pr.get("headRefName") or "")
-    if not head or not branch or _git(cwd, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}").strip() != head:
-        return False
-    results = {c.get("name"): c.get("conclusion") for c in pr.get("statusCheckRollup") or [] if isinstance(c, dict)}
-    return all(results.get(name) == "SUCCESS" for name in REQUIRED_CHECKS)
-
-
-def merge_unconfirmed(command: str, cwd: str) -> str | None:
-    """Why the guard cannot confirm a `gh pr merge` in this command is safe to run unasked, or None."""
-    merges = list(MERGE.finditer(command))
-    if not merges:
-        return None
-    if PUSH.search(command):
-        return "it pushes in the same command, so the checks GitHub reports are for an older commit"
-    if OTHER_REPO.search(command) or re.search(r"\bGH_REPO\b", command, re.IGNORECASE):
-        return "it may name another repository"
-    if not in_this_repo(cwd):
-        return "its folder is not a clone of this repository"
-    here = re.sub(r"(?:cd|chdir|pushd|Set-Location|Push-Location|sl)\s+[\"']?<repo>[\"']?", " ",
-                  without_repo_path(command, Path(cwd)), flags=re.IGNORECASE)      # `cd <this repo>` is fine
-    if ELSEWHERE.search(here):
-        return "it runs in another folder"
-    for merge in merges:
-        target = MERGE_TARGET.match(command[merge.end():])
-        if not target:
-            return "it does not name the pull request by number"
-        if not checks_passed(target.group(1), cwd):
-            return (f"GitHub does not show pull request {target.group(1)} as open and mergeable with both "
-                    "required checks passed on its latest commit")
-    return None
-
-
 def api_writes(rest: str) -> bool:
     """Whether a `gh api` call may change something: a method other than GET, a field or body
     (gh then sends POST), or a GraphQL mutation (or a query read from a file the guard cannot see)."""
@@ -250,23 +183,17 @@ def api_writes(rest: str) -> bool:
 
 
 def check_merge(command: str, cwd: str) -> tuple[str, str] | None:
-    """An ordinary merge runs once the guard has read on GitHub that its required checks passed;
-    skipping the checks and mirror pushes are stopped; any other merge, any GitHub API call that
-    writes, and any push that might reach `main` or push a version tag, ask. Every part of the command
-    is checked and the strictest answer wins."""
+    """A merge however it is spelled, any GitHub API call that writes, and any push that might reach
+    `main` or push a version tag ask; skipping the checks and mirror pushes are stopped. Every part of
+    the command is checked and the strictest answer wins."""
     verdicts: list[tuple[str, str]] = []
-    api_write = any(api_writes(m.group("rest")) for m in API.finditer(command))
-    if (MERGE.search(command) or api_write) and BYPASS.search(command):
+    merging = bool(MERGE.search(command)) or any(api_writes(m.group("rest")) for m in API.finditer(command))
+    if merging and BYPASS.search(command):
         verdicts.append(("deny", "Never skip the required checks (--admin) or turn on auto-merge (--auto). Wait "
                                  "for the checks, then merge normally."))
-    elif api_write:
-        verdicts.append(("ask", "This GitHub API call can change main or the repo's settings without the required "
-                                "checks, so the owner approves it."))
-    else:
-        why = merge_unconfirmed(command, cwd)
-        if why:
-            verdicts.append(("ask", f"A merge runs by itself only once both required checks have passed, and the guard "
-                                    f"cannot confirm that here: {why}. The owner decides."))
+    elif merging:
+        verdicts.append(("ask", "This can change main through GitHub without the merge script's checks, so the owner "
+                                "approves it. To merge a green pull request unasked, run .claude/hooks/merge.py <number>."))
     moved = bool(ELSEWHERE.search(command))
     for push in PUSH.finditer(command):
         switched = False
@@ -308,6 +235,8 @@ def check_post(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     """Nothing personal in a pull request's title, description or comment: they are public too."""
     if not POST.search(command):
         return None
+    if SUBSTITUTION.search(command):
+        return "ask", "This posts text the guard cannot read (a $(...) or `...` substitution) to check for anything personal."
     marks = markers(home)
     problems = [f"the command: {what}" for what in leaks(without_repo_path(command, Path(cwd)), marks)]
     for name in BODY_FILE.findall(command):

@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Deep, independent review of a pull request or of the changes since a release, against this repo's own rules (invariants, privacy, Windows/Mac parity, installed copies' updates). Use ONLY when the owner explicitly asks for one - for example "deep review PR 5" or "deep review before the release" - never on its own initiative; ordinary pull requests get the quick independent review instead.
+description: Deep, independent review of a pull request or of the changes since a release, against this repo's own rules (invariants, privacy, Windows/Mac parity, installed copies' updates). Use ONLY when the owner explicitly asks for one - for example "deep review PR 5" or "deep review before the release" - never on its own initiative; ordinary pull requests merge on CI, and changes to the safety setup get the quick independent review.
 tools: Read, Grep, Glob, Bash
 ---
 

@@ -10,7 +10,7 @@ other work: run it only when the owner asks for a release. The owner says yes tw
 `.claude/hooks/guard.py` asks before `release` runs (it pushes its own commit straight to `main`),
 and GitHub's `release` environment waits for the owner's approval before anything is published.
 That approval is the one person's check on everything merged since the last release (merges
-themselves are automatic, after CI and a clean independent review), so the notes they read before
+themselves are automatic once CI passes, through `.claude/hooks/merge.py`), so the notes they read before
 it must say what really changed.
 
 Either machine works: `release` only checks, sets the version, commits, tags and pushes. The tag
