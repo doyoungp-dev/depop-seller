@@ -22,7 +22,10 @@ each carries its own copy of the small shared pieces. Full detail per tab: `docs
   closes the app. Never use `visibilitychange` for this: minimising would look like closing.
 - **Sell page refreshes** redraw only the cards whose `snapshot()` changed, and never a card that holds
   the focus, so a seller typing in one card does not lose it while descriptions are written.
-- **`HELPER_VERSION`** in `sell.html` and `shop.html` must match `chrome_extension/manifest.json`.
+- **`HELPER_VERSION`** in `sell.html`, `shop.html` and `chrome.html` must match `chrome_extension/manifest.json`.
+- **`chrome.html` is not a tab:** the one-time hand-off page the app opens in Google Chrome when a
+  button is pressed in the Mac's own window (which the helper cannot see; `handoff.py`). It has no
+  header and must never send `/closing`. Pages that use the helper have a `viaChrome()` path for it.
 - Drag and drop cannot be driven by synthetic mouse events. Test the handlers with dispatched
   `DragEvent`s, and leave real drags to a person. Check any visible change in the real app on demo
   data (the `verify-ui` skill).

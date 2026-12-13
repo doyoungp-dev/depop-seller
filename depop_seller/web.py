@@ -60,6 +60,9 @@ Routes:
   GET  /shop                  the Shop page (static/shop.html): what is selling and what has sold on Depop
   GET  /shop/state            both lists as last read, with totals worked out now (shop.state)
   POST /shop/request          {"what": "selling"|"sold"|"both"} -> a one-time pass for the Chrome helper
+  POST /chrome/open           {"kind": "sell"|"shop"|"check", ...} -> opens the hand-off page in Google Chrome
+  GET  /chrome?t=             the hand-off page (in Chrome, where the helper is); GET /chrome/ticket?t= its job, once
+  POST /helper/seen           {"version"} from the hand-off page; GET /helper -> {"version", "at"} or {}
   POST /shop/import           from the helper only: {token, selling?, sold?, sold_since?, counts?, error?} - what it read
   GET  /shop/export?list=     selling|sold as last refreshed, as a CSV download (no pictures)
   POST /batches/open          {"name"} -> opens the batch's raw_image folder in Explorer / Finder
@@ -219,6 +222,17 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
+            elif path == "/chrome":           # the hand-off page, opened in Chrome (see handoff.py)
+                page = (files("depop_seller") / "static" / "chrome.html").read_bytes()
+                self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
+            elif path == "/chrome/ticket":
+                ticket = (parse_qs(urlsplit(self.path).query).get("t") or [""])[0]
+                try:
+                    self._json(self.server_state.chrome_ticket(ticket))
+                except PermissionError as e:
+                    self._text(str(e), HTTPStatus.FORBIDDEN)
+            elif path == "/helper":
+                self._json(self.server_state.tickets.helper_seen or {})
             elif path == "/style":
                 page = (files("depop_seller") / "static" / "style.html").read_bytes()
                 self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
@@ -337,6 +351,11 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 self._json(self.server_state.choose_folder(str(body.get("purpose") or "new"), body.get("start")))
             elif path == "/shop/request":
                 self._json(self.server_state.shop_requests.start(str(self._body().get("what") or "both")))
+            elif path == "/chrome/open":
+                port = int(self.server.server_address[1])  # type: ignore[index]
+                self._json(self.server_state.chrome_handoff(self._body(), port))
+            elif path == "/helper/seen":
+                self._json(self.server_state.tickets.seen(str(self._body().get("version") or "")))
             elif path == "/shop/import":
                 from . import shop
                 length = int(self.headers.get("Content-Length") or 0)

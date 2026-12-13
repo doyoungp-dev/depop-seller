@@ -124,6 +124,44 @@ def app_window(url: str, *, size: tuple[int, int] = WINDOW_SIZE) -> str:
     return exe.stem if sys.platform == "win32" else exe.name
 
 
+def google_chrome() -> Path | None:
+    """Google Chrome itself - the browser the helper is installed in. On a Mac this is the .app
+    folder (opened with `open -a`), elsewhere the program. Other Chromium browsers do not count:
+    the helper the seller loaded lives in Chrome's profile only."""
+    override = os.environ.get("DEPOP_BROWSER", "").strip()
+    if override:
+        p = Path(os.path.expandvars(override)).expanduser()
+        return p if p.exists() else None
+    if sys.platform == "darwin":
+        apps = [Path("/Applications/Google Chrome.app"), Path("~/Applications/Google Chrome.app").expanduser()]
+        return next((a for a in apps if a.exists()), None)
+    if sys.platform == "win32":
+        exes = [Path(os.path.expandvars(c)) for c in _WINDOWS if "Google" in c]
+        return next((e for e in exes if e.exists()), None)
+    found = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+    return Path(found) if found else None
+
+
+def open_in_chrome(url: str) -> bool:
+    """Open `url` in a tab of the seller's Google Chrome (where the helper is). False when there is
+    no Chrome. The Mac's own app window is a web view, not Chrome, so the helper cannot see it:
+    this is how a press there reaches the helper (see the hand-off page, static/chrome.html)."""
+    chrome = google_chrome()
+    if chrome is None:
+        return False
+    if sys.platform == "darwin":
+        cmd = ["open", "-a", str(chrome), url]
+    else:
+        cmd = [str(chrome), url]
+    kwargs: dict[str, Any] = {"start_new_session": True} if os.name != "nt" else no_console()
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+    except OSError as e:
+        log.warning("could not open Chrome (%s)", e)
+        return False
+    return True
+
+
 def unreadable_folder(path: Path) -> str:
     """What to tell the seller when the system will not let the app read a batch's folder.
 

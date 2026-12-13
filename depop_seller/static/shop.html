@@ -169,6 +169,9 @@ function stat(n, label, attn) {
 }
 
 function helperVersion() { return document.documentElement.dataset.depopSellerExt || ''; }
+// The Mac's own app window is not Chrome, so the helper cannot see this page there: Refresh then
+// asks the app to open a hand-off page in Google Chrome, where the helper is (handoff.py).
+function viaChrome() { return !helperVersion() && !/Chrome\//.test(navigator.userAgent); }
 
 // ---- the two lists ------------------------------------------------------------------
 function renderSelling() {
@@ -295,8 +298,12 @@ async function load() {
   checkHelper();
 }
 
-function checkHelper() {
-  const v = helperVersion();
+async function checkHelper() {
+  let v = helperVersion();
+  if (viaChrome()) {             // what the hand-off page last saw in Chrome; none yet is fine
+    const seen = await (await fetch('/helper', { cache: 'no-store' })).json();
+    v = seen.version || HELPER_VERSION;
+  }
   const missing = !v;
   const old = v && v !== HELPER_VERSION;
   $('helper-missing').hidden = !(missing || old);
@@ -316,9 +323,14 @@ async function refresh(what) {
   button.disabled = true;
   $(what + '-note').className = 'note';
   $(what + '-note').textContent = 'Starting…';
-  const r = await post('/shop/request', { what });
-  if (!r.ok) { $(what + '-note').className = 'note err'; $(what + '-note').textContent = r.error; button.disabled = false; return; }
-  window.postMessage({ type: 'depop-seller:shop-sync', token: r.data.token, what, since: r.data.since, server: location.origin }, '*');
+  if (viaChrome()) {
+    const r = await post('/chrome/open', { kind: 'shop', what });
+    if (!r.ok) { $(what + '-note').className = 'note err'; $(what + '-note').textContent = r.error; button.disabled = false; return; }
+  } else {
+    const r = await post('/shop/request', { what });
+    if (!r.ok) { $(what + '-note').className = 'note err'; $(what + '-note').textContent = r.error; button.disabled = false; return; }
+    window.postMessage({ type: 'depop-seller:shop-sync', token: r.data.token, what, since: r.data.since, server: location.origin }, '*');
+  }
   $(what + '-note').textContent = 'Reading it from Depop in a background tab of Chrome - this can take a minute for a big shop…';
   const started = Date.now();
   const wait = async () => {
