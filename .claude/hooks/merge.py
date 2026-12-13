@@ -98,8 +98,13 @@ def main(argv: list[str]) -> int:
     code, out = run("gh", "pr", "merge", number, "--repo", REPO, "--squash", "--delete-branch",
                     "--match-head-commit", head)
     if code != 0:
-        print(f"GitHub did not merge pull request {number}: {out[:300]}")
-        return 1
+        # gh merges on GitHub first, then tidies the local branch; a failed tidy-up is not a failed merge
+        _, state = run("gh", "pr", "view", number, "--repo", REPO, "--json", "state", "--jq", ".state")
+        if state != "MERGED":
+            print(f"GitHub did not merge pull request {number}: {out[:300]}")
+            return 1
+        print(f"Merged pull request {number} ({head[:7]}) into main, but tidying the local branch failed: {out[:200]}")
+        return 0
     print(f"Merged pull request {number} ({head[:7]}) into main.")
     return 0
 

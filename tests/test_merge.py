@@ -40,6 +40,8 @@ def world(monkeypatch):
             return (0, state["origin"]) if state["origin"] else (2, "no remote")
         if args[:2] == ("git", "rev-parse"):
             return (0, state["pushed"]) if args[-1] == "refs/remotes/origin/my-change" and state["pushed"] else (1, "")
+        if args[:3] == ("gh", "pr", "view") and "--jq" in args:
+            return 0, state.get("after", "OPEN")
         if args[:3] == ("gh", "pr", "view"):
             return (0, state["pr"]) if state["pr"] is not None else (1, "could not connect")
         if args[:3] == ("gh", "pr", "merge"):
@@ -101,3 +103,10 @@ def test_a_merge_github_refuses_is_reported_not_hidden(world, capsys):
     world["merge"] = (1, "Head branch was modified. Review and try the merge again.")
     assert merge.main(["9"]) == 1
     assert "did not merge" in capsys.readouterr().out
+
+
+def test_a_merge_that_went_through_but_left_the_local_branch_is_reported_as_merged(world, capsys):
+    world["merge"] = (1, "failed to delete local branch my-change")
+    world["after"] = "MERGED"
+    assert merge.main(["9"]) == 0
+    assert "Merged pull request 9" in capsys.readouterr().out

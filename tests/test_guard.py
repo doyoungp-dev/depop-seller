@@ -175,6 +175,35 @@ def test_a_pull_request_carrying_the_home_folder_or_a_key_is_stopped(tmp_path: P
         assert guard.decide(command, str(tmp_path), home)[0] == "ask", command
 
 
+def test_text_quoting_the_repo_or_filled_in_by_the_shell_is_not_waved_through(tmp_path: Path):
+    """The repo lives in the home folder, so its path is personal in a message even though naming it
+    as the place to run (`cd <repo>`, `git -C <repo>`) is fine; and text the shell fills in after the
+    guard has looked cannot be checked at all."""
+    home = tmp_path / "Users" / "Some Body"
+    repo = home / "Desktop" / "project"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    nl = chr(10)
+    heredoc = "\"$(cat <<'EOF'" + nl + "Uses `merge.py` and $HOME literally" + nl + "EOF" + nl + ")\""
+    for command in (f'cd "{repo}" && git commit -m tidy', f'git -C "{repo}" commit -m tidy',
+                    f'cd "{repo}" && gh pr create --title Fix --body "All tests pass"',
+                    "git commit -m " + heredoc, "gh pr create --title Fix --body " + heredoc,
+                    'V=.venv/bin; "$V/ruff" check . && git commit -m tidy'):         # a variable elsewhere is fine
+        assert guard.decide(command, str(repo), home) is None, command
+    for command in (f'gh pr create --title Fix --body "Ran {repo}/.venv/bin/python -m pytest"',
+                    f'git commit -m "Tested with {repo}/.venv/bin/python"',
+                    f'gh pr comment 9 --body "see {repo.as_posix()}/docs"'):
+        assert guard.decide(command, str(repo), home)[0] == "deny", command
+    for command in ('gh pr create --title x -b "Data now lives in $HOME/DepopSeller"', 'git commit -m "in ${HOME}"',
+                    "gh pr create --title x --body \"$(cat <<EOF" + nl + "$HOME" + nl + "EOF" + nl + ")\"",
+                    "cat notes.md | gh pr create --title x --body-file /dev/stdin", "git commit -F /dev/stdin",
+                    'gh pr create --title x --body "$(cat notes.md)"', "git commit -F missing.txt",
+                    "$env:USERPROFILE | Out-Null; git commit -m $env:USERPROFILE"):
+        assert guard.decide(command, str(repo), home)[0] == "ask", command
+    (repo / "msg.txt").write_text(f"Built in {home}", encoding="utf-8")
+    assert guard.decide("git commit -F msg.txt", str(repo), home)[0] == "deny"
+
+
 def test_merging_can_never_skip_the_checks_or_go_unattended(tmp_path: Path):
     bash_newline, ps_newline = chr(92) + chr(10), "`" + chr(10)                 # line continuations
     for command in ("gh pr merge 7 --admin --squash", "gh pr merge 7 --squash --auto", "gh pr merge 7 --admin=true",

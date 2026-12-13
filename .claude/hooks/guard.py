@@ -41,9 +41,12 @@ API = re.compile(GH + r"\s+api\b(?P<rest>[^;&|\n]*)")
 BYPASS = re.compile(r"\s--(?:admin|auto)\b")
 # text that becomes public on GitHub: a pull request's title and description, comments, reviews
 POST = re.compile(GH + r"\s+" + FLAGS + r"(?:pr|issue)\s+" + FLAGS + r"(?:create|edit|comment|review)\b")
-# text the guard cannot read: a command substitution, $(...) or `...`
-SUBSTITUTION = re.compile(r"\$\(|`[^`\n]+`")
-BODY_FILE = re.compile(r"(?:^|\s)(?:--body-file|-F)(?:\s+|=)[\"']?([^\"'\s;&|]+)")
+# a quoted heredoc (<<'EOF' ... EOF) is literal text: nothing in it expands, so the guard can read it
+QUOTED_HEREDOC = re.compile(r"<<-?\s*(['\"])(\w+)\1.*?\n\s*\2(?=\s|\)|$)", re.DOTALL)
+# text the shell fills in after the guard has looked: $(...) (other than `$(cat <<'EOF'`), `...`, $NAME, ${...}
+UNREADABLE = re.compile(r"\$\((?!\s*cat\s+<<heredoc)|`[^`\n]+`|\$\{|\$[A-Za-z_]")
+# a file whose contents become the message: gh's --body-file / -F, git commit's --file / -F
+TEXT_FILE = re.compile(r"(?:^|\s)(?:--body-file|--file|-F)(?:\s+|=)[\"']?([^\"'\s;&|]+)")
 # `git push` as the command run - git, git.exe or a quoted path, global options, then `push` - so
 # `git log --grep push` or a commit message about pushing is not taken for one
 PUSH = re.compile(r"\bgit(?:\.exe)?[\"']?\s+(?P<globals>(?:(?:-C|-c)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*)"
@@ -83,8 +86,10 @@ def markers(home: Path) -> list[str]:
 
 
 def without_repo_path(command: str, repo: Path) -> str:
-    """The command minus the repo's own folder, which a command may name (`cd <repo> && git commit`)
-    without anything of it being committed. Any other mention of the home folder still counts."""
+    """The command minus the repo's own folder where it only says where to run (`cd <repo> && git
+    commit`, `git -C <repo> commit`): nothing of that is committed or posted. Anywhere else - a commit
+    message or a pull request's text quoting a path inside the repo - it still counts, since the
+    repo sits in the home folder."""
     spellings = {str(repo), repo.as_posix()}
     short = _short_name(repo)
     if short:
@@ -93,7 +98,9 @@ def without_repo_path(command: str, repo: Path) -> str:
     if len(posix) > 2 and posix[1] == ":":                       # Git Bash spells C:/x as /c/x
         spellings.add("/" + posix[0].lower() + posix[2:])
     for spelling in sorted(spellings, key=len, reverse=True):
-        command = re.sub(re.escape(spelling), "<repo>", command, flags=re.IGNORECASE)
+        command = re.sub(r"((?:^|[;&|(\s])(?:cd|chdir|pushd|Set-Location|Push-Location|sl)\s+|\bgit(?:\.exe)?[\"']?\s+-C\s+)"
+                         r"([\"']?)" + re.escape(spelling) + r"[\\/]?\2(?=[\s;&|)]|$)",
+                         lambda m: m.group(1) + m.group(2) + "<repo>" + m.group(2), command, flags=re.IGNORECASE)
     return command
 
 
@@ -217,14 +224,47 @@ def check_merge(command: str, cwd: str) -> tuple[str, str] | None:
     return None
 
 
-def check_commit(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
-    """Nothing personal in a commit: everything committed here is public."""
-    if not COMMIT.search(command):
+def published_text(command: str, cwd: str, home: Path, pattern: re.Pattern[str],
+                   label: str) -> tuple[str, list[str]] | None:
+    """For the parts of `command` that `pattern` matches (a commit, a post): ('ask', reason) when their
+    text cannot be read before it is published - the shell fills it in later, or it comes from a file
+    the guard cannot read - else ('found', what personal it holds, possibly nothing). None when no
+    part matches."""
+    plain = QUOTED_HEREDOC.sub("<<heredoc", command)
+    parts = [part for part in re.split(r"&&|\|\||[;|\n]", plain) if pattern.search(part)]
+    if not parts:
         return None
     marks = markers(home)
     problems = [f"the command: {what}" for what in leaks(without_repo_path(command, Path(cwd)), marks)]
+    for part in parts:
+        if UNREADABLE.search(part):
+            return "ask", [f"This {label} text the shell fills in after the guard has looked ($(...), `...` or a "
+                           "variable), so it cannot be checked for anything personal. Write the text out, or use a "
+                           "quoted heredoc (<<'EOF')."]
+        for name in TEXT_FILE.findall(part):
+            path = Path(cwd) / name
+            text = None
+            if name != "-" and not name.startswith(("/dev/", "/proc/")):
+                try:
+                    text = path.read_text(encoding="utf-8", errors="ignore") if path.stat().st_size <= MAX_FILE else None
+                except OSError:
+                    text = None
+            if text is None:
+                return "ask", [f"This {label} {name}, which the guard cannot read to check for anything personal."]
+            problems += [f"{name}: {what}" for what in leaks(text, marks)]
+    return "found", problems
+
+
+def check_commit(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
+    """Nothing personal in a commit: everything committed here is public."""
+    found = published_text(command, cwd, home, COMMIT, "commits")
+    if found is None:
+        return None
+    if found[0] == "ask":
+        return "ask", found[1][0]
+    problems = list(found[1])
     for name, text in pending_changes(cwd).items():
-        problems += [f"{name}: {what}" for what in leaks(text, marks)]
+        problems += [f"{name}: {what}" for what in leaks(text, markers(home))]
     if problems:
         return "deny", ("Everything committed here is public, and this commit would include "
                         + "; ".join(sorted(set(problems))[:5]) + ". Remove it, then commit again.")
@@ -233,26 +273,14 @@ def check_commit(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
 
 def check_post(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     """Nothing personal in a pull request's title, description or comment: they are public too."""
-    if not POST.search(command):
+    found = published_text(command, cwd, home, POST, "posts")
+    if found is None:
         return None
-    if SUBSTITUTION.search(command):
-        return "ask", "This posts text the guard cannot read (a $(...) or `...` substitution) to check for anything personal."
-    marks = markers(home)
-    problems = [f"the command: {what}" for what in leaks(without_repo_path(command, Path(cwd)), marks)]
-    for name in BODY_FILE.findall(command):
-        if name == "-":
-            return "ask", "This posts text read from standard input, which the guard cannot check for anything personal."
-        path = Path(cwd) / name
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore") if path.stat().st_size <= MAX_FILE else None
-        except OSError:
-            text = None
-        if text is None:
-            return "ask", f"This posts {name}, which the guard cannot read to check for anything personal."
-        problems += [f"{name}: {what}" for what in leaks(text, marks)]
-    if problems:
+    if found[0] == "ask":
+        return "ask", found[1][0]
+    if found[1]:
         return "deny", ("Everything posted on GitHub here is public, and this would include "
-                        + "; ".join(sorted(set(problems))[:5]) + ". Remove it, then post again.")
+                        + "; ".join(sorted(set(found[1]))[:5]) + ". Remove it, then post again.")
     return None
 
 
