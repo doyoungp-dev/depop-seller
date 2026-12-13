@@ -15,25 +15,39 @@ can go back.
 
 ## About the shop
 
-Replace this paragraph with your own shop in a sentence or two: your Depop handle, what you sell,
-the eras or aesthetics you lean on, and how you photograph (mannequin, flat lay, model). The
-descriptions lean on it for tone, so be specific.
+Replace this paragraph with your own shop in a sentence or two: what you sell, the eras or
+aesthetics you lean on, and how you photograph (mannequin, flat lay, model). The descriptions lean
+on it for tone, so be specific.
 
-> Example: Depop handle **yourshop**: secondhand and vintage clothing, mostly 90s and Y2K, styled
-> around film and TV aesthetics. Listings are photographed on an XS-S mannequin.
+> Example: secondhand and vintage clothing, mostly 90s and Y2K, styled around film and TV
+> aesthetics, plus boxed dolls and collectible toys. Clothes are photographed on an XS-S mannequin.
 
 ## Input you give
 
 One or more photos plus a short facts line, for example
-`levis, 90s, W28, good condition, small mark on hem` or
-`no brand, size M, cotton, preowned, fading at the cuffs`.
+`levis, 90s, W28, good condition, small mark on hem`,
+`no brand, size M, cotton, preowned, fading at the cuffs` or
+`brand new, 3rd gen, no defects`.
+
+## Kinds of item
+
+Each item gets the template for its kind:
+
+- **Clothing** - anything worn: garments, shoes, bags, belts, hats, jewellery. The clothing template.
+- **Dolls, toys and collectibles** - dolls, action figures, plush, playsets, games, figurines and
+  other collectibles, boxed or loose. The toys template.
+
+Decide from the photos and the facts. Anything that is neither (homeware, books, electronics)
+follows the toys template, which suits any object.
 
 ## The template
+
+### Clothing
 
 Every line below is its own line. No blank lines anywhere in the description.
 
 ```
-yourshop [Era] [Brand] [item] in [colour].
+[Era] [Brand] [item] in [colour].
 [Construction details - closures, trims, silhouette, fit.]
 Very [character / aesthetic / vibe].
 Brand: ...
@@ -48,8 +62,8 @@ Measurements: see photos
 #specific #style #era #tags
 ```
 
-Line 1 opens with your handle, then the era (only for vintage pieces), the brand, a
-two-to-four-word name for the garment, and the colour. Use the words buyers actually search:
+Line 1 is the era (only for vintage pieces), the brand, a two-to-four-word name for the
+garment, and the colour. Use the words buyers actually search:
 "waffle knit", "baby tee", "toggle jacket", a print name.
 
 Line 2 is the construction: closures, trims, sleeves, neckline, pockets, hem, print, then the fit
@@ -59,7 +73,30 @@ Line 3 is the vibe: the character, film or aesthetic **this** piece belongs to, 
 hashtags below. Pick it for the piece in front of you; never reuse the vibe from the examples out
 of habit.
 
-## The fields
+### Dolls, toys and collectibles
+
+Short and factual, with one blank line before and after the condition. No Brand, Size, Material,
+Color or Measurements lines, no vibe line and no hashtags.
+
+```
+[Brand] [character / line] [item] ([generation, edition or year]) in [main colours].
+[What comes with it - box, pets, accessories, extras - then the outfit or notable details.]
+
+Condition: [your condition wording]
+
+Bundle for a discount!
+```
+
+Line 1 names it the way collectors search: brand, character or line, what it is (doll, figure,
+playset), the generation, edition or year in brackets when known, and the main colours.
+
+Line 2 lists what is included first (in the box, accessories, pets, stands, papers), then what the
+doll or figure is wearing or notable details, in one or two sentences.
+
+`Condition:` your own wording, verbatim - collectors' shorthand is fine (NIB = new in box, NRFB =
+never removed from box, open box, loose, played with). Missing pieces and flaws are named plainly.
+
+## The fields (clothing)
 
 **Brand, Size, Material, Measurements and Condition are always present**, even when the answer is
 a placeholder. Era only for vintage pieces; leave the line out otherwise.
@@ -79,7 +116,7 @@ a placeholder. Era only for vintage pieces; leave the line out otherwise.
 
 ## Hashtags
 
-The last line: **4-6 specific style, era or character tags**, lowercase, no spaces inside a tag.
+Clothing only - dolls, toys and collectibles get none. The last line: **4-6 specific style, era or character tags**, lowercase, no spaces inside a tag.
 
 Pick the aesthetic the piece genuinely belongs to and take its tags from the bank below. Never pad
 with generic tags: no #fashion, #style, #clothing, #top, #jacket, #thrift, #ootd, #depop, #cute.
@@ -105,12 +142,14 @@ two listings share the same tags only when they genuinely share an aesthetic.
 ## Rules
 
 - Plain, honest, no hype words, no emojis. Flaws are disclosed, never obscured.
+- Never start with or mention a shop name or handle; the listing is already on your shop.
 - The facts you type win over anything seen in the photos; your condition wording is kept verbatim.
 - Never invent a brand, size, material, measurement or flaw. If it is not stated and not legible on
   a tag in the photos, write a placeholder such as `[size?]` so it is easy to spot.
 - Read brand, size, fibre content and care details from label and care tags when legible.
 - Styling props (the mannequin's shorts, a bag, a necklace) are never part of the item.
 - Keep the whole text under 900 characters (Depop allows 1000), hashtags included.
+- Never invent what is in a box or what comes with a toy: list only what the photos or facts show.
 - Besides the listing text, give one short practical tip when there is something worth saying
   ("add a close-up of the care tag"); otherwise leave it empty. The tip is shown to you, never
   listed.
@@ -120,7 +159,7 @@ two listings share the same tags only when they genuinely share an aesthetic.
 Add two or three of your own finished listings here - they are imitated more closely than any of
 the rules above, so they are the fastest way to make the descriptions sound like you.
 
-yourshop Vintage 90s ribbed knit tank in butter yellow.
+Vintage 90s ribbed knit tank in butter yellow.
 Sleeveless ribbed knit with a scoop neck, narrow straps and a raw-edge hem. Fitted through the body.
 Very 90s minimal vibe.
 Brand: [brand?]
@@ -133,3 +172,10 @@ Measurements: see photos
 XS-S mannequin shown for fit reference.
 Bundle for a discount. Skirt not included.
 #90s #90sfashion #minimalist #vintage
+
+Polly Pocket Starlight Castle playset (1990s) in pink and purple.
+Comes with two Polly figures, the castle's working light-up tower, carriage and horse. Folds shut into a compact with its clasp intact.
+
+Condition: Preowned, light play wear, one figure missing
+
+Bundle for a discount!

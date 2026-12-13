@@ -64,6 +64,8 @@
   .side input[type=text] { width: 100%; font-size: 13.5px; }
   .facts { display: flex; flex-direction: column; gap: 8px; }
   .facts button { align-self: flex-start; }
+  .listed-on { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+  label.chk.done { font-weight: 600; }
   .markets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
   .job { font-size: 12.5px; color: var(--muted); min-height: 16px; }
   .job.err { color: var(--danger-text); }
@@ -104,7 +106,8 @@
     <b>Mercari</b>, <b>Vinted</b> and <b>Poshmark</b> work the same way and also fill in the <b>title</b>: you add the
     category, price and the rest there, and list it yourself.
     <b>Drag</b> a photo to change the order (saved to the manifest at once); <b>click</b> one to see it large.
-    Tick <b>Listed</b> when you've posted an item - listed items move to the bottom of the page.
+    Tick the sites an item is up on under <b>Listed on</b>, and tick <b>Listed</b> when you are done with it - those
+    items move to the bottom of the page.
     <b>Descriptions:</b> type the facts you'd normally give Claude (brand, size, condition, flaws, measurements) in the
     small box and click <b>Generate Description</b> - or tick several items and use <b>Generate Selected Descriptions</b>
     at the top. The text follows your house style from the Style tab, and anything not known becomes a
@@ -145,6 +148,7 @@ let B = null, S = null, INFO = null;
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const q = (path) => path + (path.includes('?') ? '&' : '?') + 'batch=' + encodeURIComponent(B);
+const rq = (p) => (p.rotate ? '&r=' + p.rotate : '');   // a turned photo must not show the cached picture
 const post = (path, body) => fetch(q(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 
 
@@ -218,7 +222,7 @@ function render() {
   $('summary').textContent = `${S.items.length} items · ${done.length} listed · ${todo.length} to go`;
   todo.forEach(it => main.appendChild(card(it)));
   if (done.length) {
-    main.appendChild(el('h3', 'divider', `Listed on Depop (${done.length})`));
+    main.appendChild(el('h3', 'divider', `Listed (${done.length})`));
     done.forEach(it => main.appendChild(card(it)));
   }
   updateSelection();
@@ -226,7 +230,7 @@ function render() {
 
 // What a card shows, so a refresh can redraw only the cards that actually changed.
 function snapshot(it) {
-  return JSON.stringify([it.status, it.title, it.description, it.facts, it.depop_url, it.draft, it.photos.map(p => p.seq)]);
+  return JSON.stringify([it.status, it.listed_on, it.title, it.description, it.facts, it.depop_url, it.draft, it.photos.map(p => [p.seq, p.rotate])]);
 }
 
 // While descriptions are being written: redraw changed cards only, and never one being typed in
@@ -337,10 +341,28 @@ function card(it) {
   url.onchange = async () => { await post(`/sell/item?item=${it.id}`, { depop_url: url.value }); };
   side.appendChild(url);
 
-  const lab = el('label', 'chk');
+  // Which sites it is up on (not every item goes everywhere), and one Listed box for "done",
+  // which moves the card to the bottom.
+  const sites = el('div', 'listed-on');
+  sites.appendChild(el('span', null, 'Listed on'));
+  const boxes = [];
+  for (const [site, name] of [['depop', 'Depop'], ...MARKETS]) {
+    const lab = el('label', 'chk');
+    const box = el('input'); box.type = 'checkbox'; box.value = site; box.checked = (it.listed_on || []).includes(site);
+    box.onchange = async () => {
+      it.listed_on = boxes.filter(b => b.checked).map(b => b.value);
+      await post(`/sell/item?item=${it.id}`, { listed_on: it.listed_on });
+    };
+    boxes.push(box);
+    lab.append(box, document.createTextNode(name));
+    sites.appendChild(lab);
+  }
+  side.appendChild(sites);
+
+  const lab = el('label', 'chk done');
   const chk = el('input'); chk.type = 'checkbox'; chk.checked = it.status === 'listed';
   chk.onchange = async () => { await post(`/sell/item?item=${it.id}`, { status: chk.checked ? 'listed' : 'opened' }); await load(); };
-  lab.append(chk, document.createTextNode('Listed on Depop'));
+  lab.append(chk, document.createTextNode('Listed - done with this item (moves it to the bottom)'));
   side.appendChild(lab);
 
   c.append(left, side);
@@ -356,7 +378,7 @@ function tile(it, p, i) {
   w.draggable = true;
   w.dataset.seq = p.seq;
   w.title = 'Drag to change the order · click to enlarge';
-  const img = el('img'); img.loading = 'lazy'; img.src = q('/thumbs/' + encodeURIComponent(p.stem) + '.jpg'); img.alt = p.file;
+  const img = el('img'); img.loading = 'lazy'; img.src = q('/thumbs/' + encodeURIComponent(p.stem) + '.jpg') + rq(p); img.alt = p.file;
   img.onclick = () => openLightbox(it, i);
   w.appendChild(img);
   w.appendChild(el('span', 'n', i === 0 ? '1 cover' : String(i + 1)));
@@ -432,10 +454,10 @@ function openLightbox(it, i) {
   const p = it.photos[i];
   LB = { it, i };
   const img = $('lb-img');
-  img.src = q('/thumbs/' + encodeURIComponent(p.stem) + '.jpg');       // instant, from cache
+  img.src = q('/thumbs/' + encodeURIComponent(p.stem) + '.jpg') + rq(p);       // instant, from cache
   const big = new Image();
   big.onload = () => { if (LB && LB.it === it && LB.i === i) img.src = big.src; };
-  big.src = q('/large/' + encodeURIComponent(p.stem) + '.jpg');           // converted on first use
+  big.src = q('/large/' + encodeURIComponent(p.stem) + '.jpg') + rq(p);           // converted on first use
   $('lb-text').textContent = `Item ${it.id} · photo ${i + 1} of ${it.photos.length}${i === 0 ? ' (cover)' : ''} · ${p.view} · ${p.file}`;
   $('lb-cover').hidden = i === 0;
   $('lightbox').hidden = false;

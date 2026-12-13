@@ -18,10 +18,14 @@ pillow_heif.register_heif_opener()
 log = logging.getLogger(__name__)
 
 
-def convert(src: Path, dst: Path, max_px: int = OUTPUT_MAX_PX, quality: int = OUTPUT_JPEG_QUALITY) -> None:
-    """HEIC/JPEG/PNG -> upright RGB JPEG, long edge <= max_px, EXIF stripped."""
+def convert(src: Path, dst: Path, max_px: int = OUTPUT_MAX_PX, quality: int = OUTPUT_JPEG_QUALITY,
+            rotate: int = 0) -> None:
+    """HEIC/JPEG/PNG -> upright RGB JPEG, long edge <= max_px, EXIF stripped, then turned `rotate`
+    degrees clockwise (the reviewer's Rotate; the source file is only read)."""
     with Image.open(src) as opened:
         im = ImageOps.exif_transpose(opened).convert("RGB")
+        if rotate:
+            im = im.rotate(-rotate, expand=True)
         if max(im.size) > max_px:
             im.thumbnail((max_px, max_px), Image.Resampling.LANCZOS)
         im.save(dst, "JPEG", quality=quality, optimize=True)
@@ -48,7 +52,8 @@ def apply_batch(
     names = {r.raw_file: f"{r.item_id}_{r.photo_no}.jpg" for r in kept}
     for i, r in enumerate(kept, 1):
         white = paths.white / f"{r.stem}.jpg"
-        convert(white if config.WHITE_BACKGROUND and white.is_file() else paths.raw / r.raw_file, dst / names[r.raw_file], max_px=max_px)
+        convert(white if config.WHITE_BACKGROUND and white.is_file() else paths.raw / r.raw_file, dst / names[r.raw_file],
+                max_px=max_px, rotate=r.rotate)
         if progress:
             progress(i, len(kept))
         if i % 25 == 0 or i == len(kept):

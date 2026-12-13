@@ -48,7 +48,10 @@ CREATE TABLE IF NOT EXISTS shop_snapshot (
 
 # Item-level fields that later steps fill in; kept across a re-apply when the item's photos are unchanged.
 CARRIED_FIELDS = ("status", "description", "category", "brand", "condition", "color", "size", "price", "depop_url",
-                  "facts", "measurements", "material", "title")
+                  "facts", "measurements", "material", "title", "listed_on")
+
+# The sites an item can be marked listed on (the Sell page's "Listed on" boxes), in the page's order.
+LISTING_SITES = ("depop", "mercari", "vinted", "poshmark")
 
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
@@ -62,6 +65,11 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 def _migrate(conn: sqlite3.Connection) -> None:
     """Add columns introduced after the first release; SQLite has no ADD COLUMN IF NOT EXISTS."""
     existing = {r["name"] for r in conn.execute("PRAGMA table_info(items)")}
+    if "listed_on" not in existing:
+        # Before the per-site boxes, "listed" meant listed on Depop: keep that record.
+        with conn:
+            conn.execute("ALTER TABLE items ADD COLUMN listed_on TEXT")
+            conn.execute("UPDATE items SET listed_on = 'depop' WHERE status = 'listed'")
     for column, ddl in (("facts", "facts TEXT"), ("measurements", "measurements TEXT"), ("material", "material TEXT"),
                        ("title", "title TEXT")):
         if column not in existing:
@@ -96,12 +104,12 @@ def replace_batch(conn: sqlite3.Connection, batch: str, rows: list[Row], sorted_
             old = carried.get(frozenset(r.raw_file for r in kept), {})
             conn.execute(
                 "INSERT INTO items (batch, item_id, status, photo_count, description, category, brand, condition, "
-                "color, size, price, depop_url, facts, measurements, material, title, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "color, size, price, depop_url, facts, measurements, material, title, listed_on, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (batch, item_id, old.get("status") or "sorted", len(kept), old.get("description"),
                  old.get("category"), old.get("brand"), old.get("condition"), old.get("color"),
                  old.get("size"), old.get("price"), old.get("depop_url"), old.get("facts"), old.get("measurements"),
-                 old.get("material"), old.get("title"), old.get("created_at") or now, now),
+                 old.get("material"), old.get("title"), old.get("listed_on"), old.get("created_at") or now, now),
             )
             conn.executemany(
                 "INSERT INTO photos (batch, item_id, photo_no, view, raw_file, sorted_file, taken_at) VALUES (?,?,?,?,?,?,?)",
@@ -118,7 +126,7 @@ def sync_from_manifest(conn: sqlite3.Connection, batch: str, rows: list[Row]) ->
 
 
 ITEM_FIELDS = ("status", "description", "depop_url", "category", "brand", "condition", "color", "size", "price",
-               "facts", "measurements", "material", "title")
+               "facts", "measurements", "material", "title", "listed_on")
 
 
 def update_item(conn: sqlite3.Connection, batch: str, item_id: int, **fields) -> None:

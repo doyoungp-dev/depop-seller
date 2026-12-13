@@ -437,7 +437,7 @@ def _stub_claude_cli(tmp_path: Path, inner: dict) -> Path:
 
 
 nl = chr(10)
-STUB_DRAFT = {"text": nl.join(["yourshop Vintage Y2K Stub top in red.", "Ribbed knit with a scoop neck. Fitted.",
+STUB_DRAFT = {"text": nl.join(["Vintage Y2K Stub top in red.", "Ribbed knit with a scoop neck. Fitted.",
                                "Very downtown girl vibe.", "Brand: Stub", "Size: M " + chr(8212) + " fits M, see measurements",
                                "Material: Cotton blend", "Color: Red", "Era: Y2K", "Condition: Preowned",
                                "Measurements: see photos", "XS-S mannequin shown for fit reference.",
@@ -469,7 +469,7 @@ def test_claude_code_engine_parses_cli_envelope(batch, tmp_path: Path, monkeypat
     rows, session = _cover_first_session(batch)
     res = draft_description(batch, items(rows)[1], "preowned", large_image=session.large_image, style="STYLE", cli=stub)
     assert res.model == "claude-code" and res.cost is None and res.usage.input_tokens == 42 and res.credential == "none"
-    assert res.draft.text.startswith("yourshop") and res.draft.missing == ["measurements"]
+    assert res.draft.text.startswith("Vintage Y2K Stub") and res.draft.missing == ["measurements"]
     assert res.draft.material == "Cotton blend" and res.draft.tip == "Add a tape shot."
 
 
@@ -516,7 +516,7 @@ def test_start_describe_end_to_end_with_stub_cli(batch, tmp_path: Path, monkeypa
     assert st["error"] is None and st["engine"] == "claude-code" and st["credential"] == "none" and st["cost"] is None
     assert not (tmp_path / "billed.txt").exists()
     item = server.sell_state("20990101")["items"][0]
-    assert item["description"].startswith("yourshop") and item["facts"] == "preowned"
+    assert item["description"].startswith("Vintage Y2K Stub") and item["facts"] == "preowned"
     assert item["fields"]["brand"] == "Stub" and item["fields"]["material"] == "Cotton blend"
     assert item["title"] == "Stub Top"                                  # kept for Mercari, Vinted and Poshmark
     assert server.sell_photos("20990101", 1, "http://127.0.0.1:8765")["title"] == "Stub Top"
@@ -579,10 +579,13 @@ def test_style_template_matches_the_draft_contract_and_holds_nobody_s_shop():
     assert "#y2k" in style                                          # a bank to pick from
     assert "no #fashion" in style                                   # and the ban on filler tags
     assert "[size?]" in style and "[material?]" not in style.split("## Rules")[0].split("Material:")[0]
-    # the placeholder handle is the tell: if somebody's real style file were committed over the
-    # template it would be gone, along with the rest of this
-    assert style.count("yourshop") >= 3
+    # if somebody's real style file were committed over the template, this would be gone
     assert "Replace this paragraph with your own shop" in style
+    # no shop handle opens a description any more, and dolls and toys have their own template
+    assert "yourshop" not in style and "Never start with or mention a shop name or handle" in style
+    assert "### Clothing" in style and "### Dolls, toys and collectibles" in style
+    toys = style.split("### Dolls, toys and collectibles")[1].split("```")[1]
+    assert "Condition:" in toys and "Brand:" not in toys and "#" not in toys
 
 
 def test_personal_style_starts_from_the_template_and_is_never_overwritten(tmp_path: Path, monkeypatch):
@@ -823,9 +826,9 @@ def test_a_second_copy_is_refused_but_reopening_after_closing_is_not():
 
 
 STYLE_SAMPLE = chr(10).join([
-    "# Description style", "", "## The template", "", "yourshop [era] [brand] [item] in [colour].",
+    "# Description style", "", "## The template", "", "[era] [brand] [item] in [colour].",
     "Brand: ...", "Size: ...", "Material: ...", "Condition: ...", "Measurements: ...", "",
-    "## Hashtags", "", "**Y2K glam** `#y2k #mcbling`", "", "## Examples", "", "yourshop Vintage Y2K top in red.",
+    "## Hashtags", "", "**Y2K glam** `#y2k #mcbling`", "", "## Examples", "", "Vintage Y2K top in red.",
 ]) + chr(10) * 2 + "Filler so the file is long enough to be a real style file. " * 12
 
 
@@ -1336,3 +1339,76 @@ def test_a_fresh_app_is_not_busy_even_right_after_the_computer_starts(monkeypatc
 
     monkeypatch.setattr(review.time, "monotonic", lambda: 5.0)          # five seconds after boot
     assert review.ReviewServer().busy() is None
+
+
+def test_listed_on_each_site_is_kept_apart_from_done(batch, tmp_path: Path):
+    """The Sell page's "Listed on" boxes record the sites an item is up on; the one Listed box
+    (status "listed") is what moves it to the bottom. An old "listed" meant listed on Depop."""
+    from depop_seller.review import ReviewServer
+
+    photos = scan_batch(batch)
+    write_manifest(batch.manifest, decisions_to_rows(photos, group_local(batch, photos)))
+    server = ReviewServer()
+    server.sell_state("20990101")
+    assert server.sell_update("20990101", 1, {"listed_on": ["vinted", "depop"]})["listed_on"] == "depop,vinted"
+    item = server.sell_state("20990101")["items"][0]
+    assert item["listed_on"] == ["depop", "vinted"] and item["status"] == "sorted"    # not moved down
+    with pytest.raises(ValueError, match="listed_on must be among"):
+        server.sell_update("20990101", 1, {"listed_on": ["ebay"]})
+    server.sell_update("20990101", 2, {"status": "listed"})
+    assert server.sell_state("20990101")["items"][1]["listed_on"] == []               # done, with no site ticked
+
+    # an older database: its listed items were listed on Depop
+    old = tmp_path / "old-listed.db"
+    conn = db.connect(old)
+    conn.execute("INSERT INTO items (batch, item_id, status, photo_count, created_at, updated_at) "
+                 "VALUES ('b', 1, 'listed', 1, 'x', 'x'), ('b', 2, 'sorted', 1, 'x', 'x')")
+    conn.execute("ALTER TABLE items DROP COLUMN listed_on")
+    conn.commit()
+    conn.close()
+    conn = db.connect(old)
+    assert [r["listed_on"] for r in conn.execute("SELECT listed_on FROM items ORDER BY item_id")] == ["depop", None]
+    conn.close()
+
+
+def test_a_rotation_turns_every_copy_but_never_the_photo(batch):
+    """Review's Rotate: stored in manifest.csv, applied to the thumbnail, the large picture (shown,
+    uploaded, read by Claude) and sort_image; raw_image is only read."""
+    from PIL import Image
+
+    raw = batch.raw / "IMG_1003.jpg"
+    with Image.open(raw) as im:                                 # a landscape photo, so a quarter turn shows
+        exif = im.info.get("exif")
+    Image.new("RGB", (96, 48), (200, 40, 40)).save(raw, "JPEG", exif=exif)
+    rows, session = _cover_first_session(batch)
+    before = raw.read_bytes()
+    w, h = 96, 48
+    st = session.state()
+    payload = {"items": [[p["seq"] for p in i["photos"]] for i in st["items"]],
+               "unused": [p["seq"] for p in st["unused"]], "deleted": [p["seq"] for p in st["deleted"]],
+               "rotations": {"3": 90}}
+    after = session.save(payload)
+    assert next(p for i in after["items"] for p in i["photos"] if p["seq"] == 3)["rotate"] == 90
+    assert next(r for r in read_manifest(batch.manifest) if r.seq == 3).rotate == 90     # in manifest.csv
+    with Image.open(session.large_image("IMG_1003")) as im:
+        assert im.size == (h, w)                                                        # turned a quarter
+    with Image.open(session.thumb_image("IMG_1003")) as im:
+        assert im.size == (h, w)
+    apply_batch(batch, read_manifest(batch.manifest))
+    with Image.open(batch.sort_image / "1_1.jpg") as im:
+        assert im.size == (h, w)
+    assert raw.read_bytes() == before                                                   # the photo itself untouched
+    with pytest.raises(ValueError, match="bad rotation"):
+        session.save(payload | {"rotations": {"3": 45}})
+    session.save(payload | {"rotations": {"3": 0}})                                     # and back
+    with Image.open(session.large_image("IMG_1003")) as im:
+        assert im.size == (w, h)
+
+
+def test_review_saves_every_change_by_itself():
+    from importlib.resources import files as pkg_files
+
+    html = (pkg_files("depop_seller") / "static" / "review.html").read_text(encoding="utf-8")
+    assert 'id="btn-save"' not in html and "btn-save" not in html                   # no Save button to forget
+    assert "function edited()" in html and "saveTimer = setTimeout(save, 500)" in html
+    assert "rotations:" in html and "lb-rot-left" in html and "lb-rot-right" in html

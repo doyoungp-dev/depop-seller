@@ -415,7 +415,7 @@ function askToDelete(b) {
   what.innerHTML = '';
   what.appendChild(el('li', null, b.photos ? `all ${b.photos} photo${b.photos === 1 ? '' : 's'} in it` : 'its photo folder (empty)'));
   if (b.has_manifest) what.appendChild(el('li', null, `the grouping into ${b.items} item${b.items === 1 ? '' : 's'}, and the descriptions written for them`));
-  if (b.listed) what.appendChild(el('li', null, `the record of which ${b.listed} item${b.listed === 1 ? ' is' : 's are'} listed on Depop (your Depop listings themselves stay)`));
+  if (b.listed) what.appendChild(el('li', null, `the record of which ${b.listed} item${b.listed === 1 ? ' is' : 's are'} listed (your listings on Depop and the other sites themselves stay)`));
   const bin = (INFO.platform === 'mac') ? 'the Trash' : 'the Recycle Bin';
   $('del-where').textContent = `It goes to ${bin}, so if you change your mind you can still get it back from there.`;
   $('del-continue').disabled = false;

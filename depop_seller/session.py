@@ -12,7 +12,7 @@ from pathlib import Path
 from . import config
 from .apply import apply_batch, convert
 from .config import MAX_PHOTOS_PER_ITEM, VIEWS, BatchPaths
-from .manifest import Row, deleted, items, normalize, summary, unused, write_manifest
+from .manifest import ROTATIONS, Row, deleted, items, normalize, summary, unused, write_manifest
 
 log = logging.getLogger(__name__)
 
@@ -90,10 +90,11 @@ class ReviewSession:
         row = self._row(stem)
         if row is None:
             return None
-        out = self.paths.cache / "large" / f"{stem}.jpg"
+        # each rotation is its own file, so turning a photo back needs no new conversion
+        out = self.paths.cache / "large" / (f"{stem}.r{row.rotate}.jpg" if row.rotate else f"{stem}.jpg")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            convert(self.paths.raw / row.raw_file, out, max_px=2048, quality=85)
+            convert(self.paths.raw / row.raw_file, out, max_px=2048, quality=85, rotate=row.rotate)
         return out
 
     def large_image(self, stem: str):
@@ -134,18 +135,26 @@ class ReviewSession:
         if config.WHITE_BACKGROUND and white.is_file():
             return white
         out = self.paths.thumbs / f"{stem}.jpg"
-        if out.is_file():
-            return out
         row = self._row(stem)
-        source = self.paths.raw / row.raw_file if row else None
-        if source is None or not source.is_file():
-            return None
-        from .scan import make_thumbnail
+        if not out.is_file():
+            source = self.paths.raw / row.raw_file if row else None
+            if source is None or not source.is_file():
+                return None
+            from .scan import make_thumbnail
 
-        out.parent.mkdir(parents=True, exist_ok=True)
-        make_thumbnail(source, out)
-        log.info("rebuilt a missing thumbnail for %s", stem)
-        return out
+            out.parent.mkdir(parents=True, exist_ok=True)
+            make_thumbnail(source, out)
+            log.info("rebuilt a missing thumbnail for %s", stem)
+        if row is None or not row.rotate:
+            return out
+        turned = self.paths.thumbs / "rotated" / f"{stem}.r{row.rotate}.jpg"
+        if not turned.is_file():
+            from PIL import Image
+
+            turned.parent.mkdir(parents=True, exist_ok=True)
+            with Image.open(out) as im:
+                im.rotate(-row.rotate, expand=True).save(turned, "JPEG", quality=85)
+        return turned
 
     # ---- state -------------------------------------------------------------------------
 
@@ -154,6 +163,7 @@ class ReviewSession:
         return {
             "seq": r.seq, "file": r.raw_file, "stem": r.stem, "gap": r.gap_s, "taken": r.taken_at,
             "view": r.view, "confidence": r.confidence, "note": r.note, "white": white.get(r.stem, 0),
+            "rotate": r.rotate,
         }
 
     def state(self) -> dict:
@@ -214,12 +224,18 @@ class ReviewSession:
             for seq, view in views.items():
                 if seq not in by_seq or view not in VIEWS:
                     raise ValueError(f"bad view {view!r} for photo seq {seq}")
+            turns = {int(seq): int(deg) for seq, deg in (payload.get("rotations") or {}).items()}
+            for seq, deg in turns.items():
+                if seq not in by_seq or deg not in ROTATIONS:
+                    raise ValueError(f"bad rotation {deg!r} for photo seq {seq}")
 
             for seq, (item_no, photo_no, skip, is_deleted) in assign.items():
                 r = by_seq[seq]
                 r.item_id, r.photo_no, r.skip, r.deleted = item_no, photo_no, skip, is_deleted
             for seq, view in views.items():
                 by_seq[seq].view = view
+            for seq, deg in turns.items():
+                by_seq[seq].rotate = deg
             self._write_manifest()
             log.info("saved %s: %s", self.paths.manifest.name, summary(self.rows))
         return self.state()
