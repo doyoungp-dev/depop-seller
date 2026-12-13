@@ -188,7 +188,11 @@ def test_text_quoting_the_repo_or_filled_in_by_the_shell_is_not_waved_through(tm
     for command in (f'cd "{repo}" && git commit -m tidy', f'git -C "{repo}" commit -m tidy',
                     f'cd "{repo}" && gh pr create --title Fix --body "All tests pass"',
                     "git commit -m " + heredoc, "gh pr create --title Fix --body " + heredoc,
-                    'V=.venv/bin; "$V/ruff" check . && git commit -m tidy'):         # a variable elsewhere is fine
+                    # naming files by their full path is fine: only the message is published
+                    f'git add "{repo}/CLAUDE.md" && git commit -m Docs',
+                    f'git -C "{repo}" add "{repo}/CLAUDE.md" && git -C "{repo}" commit -m Docs',
+                    f'"{repo}/.venv/bin/python" -m pytest -q && git commit -m Docs',
+                    'git commit -m "Subject' + nl + nl + 'More; and more"'):
         assert guard.decide(command, str(repo), home) is None, command
     for command in (f'gh pr create --title Fix --body "Ran {repo}/.venv/bin/python -m pytest"',
                     f'git commit -m "Tested with {repo}/.venv/bin/python"',
@@ -198,10 +202,21 @@ def test_text_quoting_the_repo_or_filled_in_by_the_shell_is_not_waved_through(tm
                     "gh pr create --title x --body \"$(cat <<EOF" + nl + "$HOME" + nl + "EOF" + nl + ")\"",
                     "cat notes.md | gh pr create --title x --body-file /dev/stdin", "git commit -F /dev/stdin",
                     'gh pr create --title x --body "$(cat notes.md)"', "git commit -F missing.txt",
-                    "$env:USERPROFILE | Out-Null; git commit -m $env:USERPROFILE"):
+                    "$env:USERPROFILE | Out-Null; git commit -m $env:USERPROFILE",
+                    'git commit -m "Subject' + nl + nl + 'The data folder is $HOME/DepopSeller"',   # a later line
+                    'gh pr create --title t --body "Line' + nl + nl + 'Runs from `pwd`"',
+                    'git commit -m "Fix a; by $USER"',                                  # after a ; inside quotes
+                    'V=.venv/bin; "$V/ruff" check . && git commit -m tidy'):            # anywhere in the command
         assert guard.decide(command, str(repo), home)[0] == "ask", command
+    # a leak is stopped even when something else in the command could not be read
+    for command in (f'git commit -m "See {home}/x and $HOME"', f'gh pr create --title "{home}" --body "$(cat x)"'):
+        assert guard.decide(command, str(repo), home)[0] == "deny", command
+    (repo / "notes.md").write_text(f"photos in {home}/Pictures", encoding="utf-8")
+    assert guard.decide('git add notes.md && git commit -m "Docs for $USER"', str(repo), home)[0] == "deny"
+    (repo / "notes.md").unlink()
     (repo / "msg.txt").write_text(f"Built in {home}", encoding="utf-8")
-    assert guard.decide("git commit -F msg.txt", str(repo), home)[0] == "deny"
+    for command in ("git commit -F msg.txt", "git commit -aF msg.txt", "git commit --file=msg.txt"):
+        assert guard.decide(command, str(repo), home)[0] == "deny", command
 
 
 def test_merging_can_never_skip_the_checks_or_go_unattended(tmp_path: Path):

@@ -46,7 +46,7 @@ QUOTED_HEREDOC = re.compile(r"<<-?\s*(['\"])(\w+)\1.*?\n\s*\2(?=\s|\)|$)", re.DO
 # text the shell fills in after the guard has looked: $(...) (other than `$(cat <<'EOF'`), `...`, $NAME, ${...}
 UNREADABLE = re.compile(r"\$\((?!\s*cat\s+<<heredoc)|`[^`\n]+`|\$\{|\$[A-Za-z_]")
 # a file whose contents become the message: gh's --body-file / -F, git commit's --file / -F
-TEXT_FILE = re.compile(r"(?:^|\s)(?:--body-file|--file|-F)(?:\s+|=)[\"']?([^\"'\s;&|]+)")
+TEXT_FILE = re.compile(r"(?:^|\s)(?:--body-file|--file|-[A-Za-z]*F)(?:\s+|=)[\"']?([^\"'\s;&|]+)")
 # `git push` as the command run - git, git.exe or a quoted path, global options, then `push` - so
 # `git log --grep push` or a commit message about pushing is not taken for one
 PUSH = re.compile(r"\bgit(?:\.exe)?[\"']?\s+(?P<globals>(?:(?:-C|-c)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*)"
@@ -85,11 +85,7 @@ def markers(home: Path) -> list[str]:
     return sorted({m.lower() for m in found if m})
 
 
-def without_repo_path(command: str, repo: Path) -> str:
-    """The command minus the repo's own folder where it only says where to run (`cd <repo> && git
-    commit`, `git -C <repo> commit`): nothing of that is committed or posted. Anywhere else - a commit
-    message or a pull request's text quoting a path inside the repo - it still counts, since the
-    repo sits in the home folder."""
+def _repo_spellings(repo: Path) -> list[str]:
     spellings = {str(repo), repo.as_posix()}
     short = _short_name(repo)
     if short:
@@ -97,11 +93,61 @@ def without_repo_path(command: str, repo: Path) -> str:
     posix = repo.as_posix()
     if len(posix) > 2 and posix[1] == ":":                       # Git Bash spells C:/x as /c/x
         spellings.add("/" + posix[0].lower() + posix[2:])
-    for spelling in sorted(spellings, key=len, reverse=True):
-        command = re.sub(r"((?:^|[;&|(\s])(?:cd|chdir|pushd|Set-Location|Push-Location|sl)\s+|\bgit(?:\.exe)?[\"']?\s+-C\s+)"
-                         r"([\"']?)" + re.escape(spelling) + r"[\\/]?\2(?=[\s;&|)]|$)",
-                         lambda m: m.group(1) + m.group(2) + "<repo>" + m.group(2), command, flags=re.IGNORECASE)
+    return sorted(spellings, key=len, reverse=True)
+
+
+def without_repo_path(command: str, repo: Path) -> str:
+    """The command minus the repo's own folder, which a command may name (`cd <repo> && git commit`,
+    `git add <repo>/x`) without anything of it being committed. Any other mention of the home folder
+    still counts. Not for the message itself: see `without_repo_as_place`."""
+    for spelling in _repo_spellings(repo):
+        command = re.sub(re.escape(spelling), "<repo>", command, flags=re.IGNORECASE)
     return command
+
+
+def without_repo_as_place(text: str, repo: Path) -> str:
+    """A commit or post minus the repo's folder only where it says where to run (`cd <repo>`,
+    `git -C <repo>`). In the message it still counts: the repo sits in the home folder."""
+    for spelling in _repo_spellings(repo):
+        text = re.sub(r"((?:^|[;&|(\s])(?:cd|chdir|pushd|Set-Location|Push-Location|sl)\s+|\bgit(?:\.exe)?[\"']?\s+-C\s+)"
+                      r"([\"']?)" + re.escape(spelling) + r"[\\/]?\2(?=[\s;&|)]|$)",
+                      lambda m: m.group(1) + m.group(2) + "<repo>" + m.group(2), text, flags=re.IGNORECASE)
+    return text
+
+
+def split_commands(text: str) -> list[str]:
+    """`text` split into the commands it runs (at `;`, `&&`, `||`, `|` and new lines), keeping quoted
+    text - a multi-line message, a `;` inside it - whole."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            buf.append(c)
+            if c == "\\" and quote == '"' and i + 1 < len(text):
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+            buf.append(c)
+        elif text.startswith(("&&", "||"), i):
+            parts.append("".join(buf))
+            buf = []
+            i += 2
+            continue
+        elif c in ";|\n":
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(c)
+        i += 1
+    parts.append("".join(buf))
+    return parts
 
 
 def leaks(text: str, marks: list[str]) -> list[str]:
@@ -224,63 +270,68 @@ def check_merge(command: str, cwd: str) -> tuple[str, str] | None:
     return None
 
 
-def published_text(command: str, cwd: str, home: Path, pattern: re.Pattern[str],
-                   label: str) -> tuple[str, list[str]] | None:
-    """For the parts of `command` that `pattern` matches (a commit, a post): ('ask', reason) when their
-    text cannot be read before it is published - the shell fills it in later, or it comes from a file
-    the guard cannot read - else ('found', what personal it holds, possibly nothing). None when no
-    part matches."""
-    plain = QUOTED_HEREDOC.sub("<<heredoc", command)
-    parts = [part for part in re.split(r"&&|\|\||[;|\n]", plain) if pattern.search(part)]
+def published_text(command: str, cwd: str, home: Path, pattern: re.Pattern[str]) -> tuple[list[str], str] | None:
+    """For a command that commits or posts (`pattern`): what personal its published text holds - the
+    message, quoted heredocs, message files - and why it cannot all be read (empty when it can). None
+    when nothing is committed or posted. Every leak is collected before any reason to ask, so a leak
+    is stopped even when something else could not be read."""
+    plain = QUOTED_HEREDOC.sub("<<heredoc", command)              # quoted heredocs are literal text
+    parts = [part for part in split_commands(plain) if pattern.search(part)]
     if not parts:
         return None
-    marks = markers(home)
-    problems = [f"the command: {what}" for what in leaks(without_repo_path(command, Path(cwd)), marks)]
+    marks, repo = markers(home), Path(cwd)
+    problems = [f"the command: {what}" for what in leaks(without_repo_path(command, repo), marks)]
+    for part in parts:                                           # the message itself: the repo path counts
+        problems += [f"the message: {what}" for what in leaks(without_repo_as_place(part, repo), marks)]
+    for body in QUOTED_HEREDOC.finditer(command):
+        problems += [f"the message: {what}" for what in leaks(body.group(0), marks)]
+    unreadable = ""
+    if UNREADABLE.search(plain):
+        unreadable = ("it holds text the shell fills in after the guard has looked ($(...), `...` or a variable); "
+                      "write the text out, or use a quoted heredoc (<<'EOF')")
     for part in parts:
-        if UNREADABLE.search(part):
-            return "ask", [f"This {label} text the shell fills in after the guard has looked ($(...), `...` or a "
-                           "variable), so it cannot be checked for anything personal. Write the text out, or use a "
-                           "quoted heredoc (<<'EOF')."]
         for name in TEXT_FILE.findall(part):
-            path = Path(cwd) / name
             text = None
             if name != "-" and not name.startswith(("/dev/", "/proc/")):
+                path = Path(cwd) / name
                 try:
                     text = path.read_text(encoding="utf-8", errors="ignore") if path.stat().st_size <= MAX_FILE else None
                 except OSError:
                     text = None
             if text is None:
-                return "ask", [f"This {label} {name}, which the guard cannot read to check for anything personal."]
-            problems += [f"{name}: {what}" for what in leaks(text, marks)]
-    return "found", problems
+                unreadable = unreadable or f"it reads {name}, which the guard cannot read"
+            else:
+                problems += [f"{name}: {what}" for what in leaks(text, marks)]
+    return problems, unreadable
 
 
 def check_commit(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     """Nothing personal in a commit: everything committed here is public."""
-    found = published_text(command, cwd, home, COMMIT, "commits")
+    found = published_text(command, cwd, home, COMMIT)
     if found is None:
         return None
-    if found[0] == "ask":
-        return "ask", found[1][0]
-    problems = list(found[1])
+    problems, unreadable = found
     for name, text in pending_changes(cwd).items():
         problems += [f"{name}: {what}" for what in leaks(text, markers(home))]
     if problems:
         return "deny", ("Everything committed here is public, and this commit would include "
                         + "; ".join(sorted(set(problems))[:5]) + ". Remove it, then commit again.")
+    if unreadable:
+        return "ask", f"This commit cannot be checked for anything personal: {unreadable}."
     return None
 
 
 def check_post(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     """Nothing personal in a pull request's title, description or comment: they are public too."""
-    found = published_text(command, cwd, home, POST, "posts")
+    found = published_text(command, cwd, home, POST)
     if found is None:
         return None
-    if found[0] == "ask":
-        return "ask", found[1][0]
-    if found[1]:
+    problems, unreadable = found
+    if problems:
         return "deny", ("Everything posted on GitHub here is public, and this would include "
-                        + "; ".join(sorted(set(found[1]))[:5]) + ". Remove it, then post again.")
+                        + "; ".join(sorted(set(problems))[:5]) + ". Remove it, then post again.")
+    if unreadable:
+        return "ask", f"This post cannot be checked for anything personal: {unreadable}."
     return None
 
 
