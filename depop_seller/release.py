@@ -350,7 +350,11 @@ def build_for_github(tag: str, *, root: Path | None = None, say=print) -> dict:
         raise ReleaseError(f"the code says {read_version(root)}, but the tag is {tag}")
     if subprocess.run([git, "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=str(root)).returncode != 0:
         raise ReleaseError(f"{tag} is not on main - releases are made from main")
-    latest = _run(_tool("gh"), "api", f"repos/{updates.REPO}/releases/latest", "--jq", ".tag_name", root=root, check=False)
+    asked = subprocess.run([_tool("gh"), "api", f"repos/{updates.REPO}/releases/latest", "--jq", ".tag_name"],
+                           cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if asked.returncode != 0 and "HTTP 404" not in asked.stderr:     # 404: nothing published yet
+        raise ReleaseError(f"could not ask GitHub for the latest release: {asked.stderr.strip()[-300:]}")
+    latest = asked.stdout.strip() if asked.returncode == 0 else ""
     if latest.startswith("v") and updates.parse_version(latest) >= updates.parse_version(version):
         raise ReleaseError(f"{latest} is published already - {tag} would replace a newer or equal version as the latest")
     notes = changelog_notes(root, version)

@@ -60,7 +60,8 @@ fresh Windows machine and publishes them once approved.
    workflow. Anything that needs a fix goes through a pull request, and then a new `release`: tags
    never move, so it takes the next number by itself (`vX.Y.Z` stays as an unpublished tag, and its
    `CHANGELOG.md` section should be folded into the new one). The same applies when the owner turns a
-   release down.
+   release down. Until the next release, the README's buttons show that unpublished number (the
+   downloads themselves still serve the last published version) - tell the owner.
 10. Check that the README's two buttons show the new version, `CHANGELOG.md` has the new section,
     and CI is green on the `Release X.Y.Z` commit.
 
