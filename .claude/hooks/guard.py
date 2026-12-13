@@ -1,7 +1,8 @@
 """Claude Code guard for this repo, run before every shell command (see .claude/settings.json).
 
-- A commit that would publish this computer's home folder, the user's name, or a real-looking API
-  key or GitHub token is stopped: everything committed here is public.
+- A commit, or a pull request's title, description or comment, that would publish this computer's
+  home folder, the user's name, or a real-looking API key or GitHub token is stopped: everything
+  committed or posted here is public.
 - A force push, which would rewrite the public history, is stopped.
 - A person approves every release, because a release is what reaches installed copies: `release`
   (which pushes its own commit straight to `main`) and `gh release` changes ask, and GitHub's
@@ -10,8 +11,9 @@
   required checks (Windows and macOS) passed on the pull request's latest commit. Branch protection
   does not bind the owner's admin account, so this is checked here rather than trusted to GitHub;
   Claude also merges only after a clean independent review (CLAUDE.md). A merge the guard cannot
-  confirm - checks pending or failed, no number, another repo, a push in the same command, GitHub
-  unreachable - asks. Skipping the checks (--admin) or turning on auto-merge (--auto) is stopped.
+  confirm - checks pending or failed, no number, another repo (`-R`, `GH_REPO`, another folder), a
+  push in the same command, GitHub's latest commit differing from the one this computer last
+  pushed, GitHub unreachable - asks. Skipping the checks (--admin) or turning on auto-merge (--auto) is stopped.
   A GitHub API call that writes, a push that may reach `main` and a pushed version tag need the
   owner's yes.
 
@@ -45,6 +47,9 @@ REPO = "doyoungp-dev/depop-seller"
 REQUIRED_CHECKS = ("windows-latest", "macos-latest")       # main's branch protection requires both
 # what may follow `gh pr merge` before the pull request's number: flags that take no value
 MERGE_TARGET = re.compile(r"^(?:\s+(?:--squash|--merge|--rebase|--delete-branch|-[sdmr]+))*\s+[\"']?(\d+)[\"']?(?=\s|$)")
+# text that becomes public on GitHub: a pull request's title and description, comments, reviews
+POST = re.compile(GH + r"\s+" + FLAGS + r"(?:pr|issue)\s+" + FLAGS + r"(?:create|edit|comment|review)\b")
+BODY_FILE = re.compile(r"(?:^|\s)(?:--body-file|-F)(?:\s+|=)[\"']?([^\"'\s;&|]+)")
 OTHER_REPO = re.compile(r"(?:^|\s)(?:-R|--repo)[\s=]+[\"']?(?!" + re.escape(REPO) + r"[\"'\s]|" + re.escape(REPO) + r"$)\S")
 # `git push` as the command run - git, git.exe or a quoted path, global options, then `push` - so
 # `git log --grep push` or a commit message about pushing is not taken for one
@@ -182,16 +187,27 @@ def _gh(cwd: str, *args: str) -> str:
     return done.stdout if done.returncode == 0 else ""
 
 
+def in_this_repo(cwd: str) -> bool:
+    """Whether the folder the command runs in is a clone of this repo, so `gh` acts on it."""
+    url = _git(cwd, "remote", "get-url", "origin").strip()
+    return bool(re.search(r"github\.com[:/]doyoungp-dev/depop[-_]seller(?:\.git)?/?$", url))
+
+
 def checks_passed(number: str, cwd: str) -> bool:
     """Whether pull request `number` is open, mergeable, and both required checks passed on its latest
-    commit, as GitHub reports it right now. Anything unreadable counts as not passed."""
+    commit, as GitHub reports it right now - and that commit is the one this computer last saw on the
+    branch (`origin/<branch>`), so a push GitHub has not caught up with yet cannot slip through on the
+    previous commit's checks. Anything unreadable counts as not passed."""
     try:
         pr = json.loads(_gh(cwd, "pr", "view", number, "--repo", REPO,
-                            "--json", "state,mergeStateStatus,statusCheckRollup"))
+                            "--json", "state,mergeStateStatus,statusCheckRollup,headRefName,headRefOid"))
     except ValueError:
         return False
     if not isinstance(pr, dict) or pr.get("state") != "OPEN" or pr.get("mergeStateStatus") not in (
             "CLEAN", "HAS_HOOKS", "UNSTABLE", "BEHIND"):
+        return False
+    head, branch = str(pr.get("headRefOid") or ""), str(pr.get("headRefName") or "")
+    if not head or not branch or _git(cwd, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}").strip() != head:
         return False
     results = {c.get("name"): c.get("conclusion") for c in pr.get("statusCheckRollup") or [] if isinstance(c, dict)}
     return all(results.get(name) == "SUCCESS" for name in REQUIRED_CHECKS)
@@ -204,8 +220,10 @@ def merge_unconfirmed(command: str, cwd: str) -> str | None:
         return None
     if PUSH.search(command):
         return "it pushes in the same command, so the checks GitHub reports are for an older commit"
-    if OTHER_REPO.search(command):
-        return "it names another repository"
+    if OTHER_REPO.search(command) or re.search(r"\bGH_REPO\b", command, re.IGNORECASE):
+        return "it may name another repository"
+    if not in_this_repo(cwd):
+        return "its folder is not a clone of this repository"
     here = re.sub(r"(?:cd|chdir|pushd|Set-Location|Push-Location|sl)\s+[\"']?<repo>[\"']?", " ",
                   without_repo_path(command, Path(cwd)), flags=re.IGNORECASE)      # `cd <this repo>` is fine
     if ELSEWHERE.search(here):
@@ -286,6 +304,29 @@ def check_commit(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     return None
 
 
+def check_post(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
+    """Nothing personal in a pull request's title, description or comment: they are public too."""
+    if not POST.search(command):
+        return None
+    marks = markers(home)
+    problems = [f"the command: {what}" for what in leaks(without_repo_path(command, Path(cwd)), marks)]
+    for name in BODY_FILE.findall(command):
+        if name == "-":
+            return "ask", "This posts text read from standard input, which the guard cannot check for anything personal."
+        path = Path(cwd) / name
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore") if path.stat().st_size <= MAX_FILE else None
+        except OSError:
+            text = None
+        if text is None:
+            return "ask", f"This posts {name}, which the guard cannot read to check for anything personal."
+        problems += [f"{name}: {what}" for what in leaks(text, marks)]
+    if problems:
+        return "deny", ("Everything posted on GitHub here is public, and this would include "
+                        + "; ".join(sorted(set(problems))[:5]) + ". Remove it, then post again.")
+    return None
+
+
 def decide(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     """(decision, reason) for a shell command, or None to let it run. Every check runs and the
     strictest answer wins, so one part of a command cannot switch off the check on another."""
@@ -297,6 +338,7 @@ def decide(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
         if RELEASE.search(command) else None,
         check_merge(command, cwd),
         check_commit(command, cwd, home),
+        check_post(command, cwd, home),
     ]
     for level in ("deny", "ask"):
         found = [v for v in verdicts if v and v[0] == level]

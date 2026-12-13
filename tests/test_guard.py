@@ -101,6 +101,7 @@ def test_naming_the_repo_s_own_folder_in_the_command_is_fine_but_nothing_else_pe
 ])
 def test_a_merge_runs_by_itself_once_github_shows_both_checks_passed(command, tmp_path: Path, monkeypatch):
     asked: list[str] = []
+    monkeypatch.setattr(guard, "in_this_repo", lambda cwd: True)
     monkeypatch.setattr(guard, "checks_passed", lambda number, cwd: asked.append(number) or True)
     assert guard.decide(command.format(repo=tmp_path), str(tmp_path), tmp_path) is None
     assert asked                                                                 # GitHub was asked first
@@ -114,17 +115,32 @@ def test_a_merge_runs_by_itself_once_github_shows_both_checks_passed(command, tm
     "cd ../elsewhere && gh pr merge 7 --squash",
     "git push && gh pr merge 7 --squash",                                        # the checks are for an older commit
     "gh pr merge 7 --squash; git push origin my-change",
+    "GH_REPO=someone/else gh pr merge 7 --squash",                               # gh's own setting for the repo
+    "export GH_REPO=someone/else; gh pr merge 7 --squash", "$env:GH_REPO='someone/else'; gh pr merge 7 --squash",
 ])
 def test_a_merge_the_guard_cannot_confirm_waits_for_the_owner(command, tmp_path: Path, monkeypatch):
     # GitHub says the checks passed everywhere except the first case, so each other reason asks by itself
+    monkeypatch.setattr(guard, "in_this_repo", lambda cwd: True)
     monkeypatch.setattr(guard, "checks_passed", lambda number, cwd: command != "gh pr merge 7 --squash")
     decision, reason = guard.decide(command, str(tmp_path), tmp_path)
     assert decision == "ask" and "owner" in reason
 
 
-def _pr(state="OPEN", merge_state="CLEAN", **checks):
+def test_a_merge_from_a_folder_that_is_not_this_repo_waits_for_the_owner(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(guard, "checks_passed", lambda number, cwd: True)
+    repo = _repo(tmp_path)
+    assert guard.decide("gh pr merge 7 --squash", str(repo), tmp_path)[0] == "ask"          # no remote at all
+    for url, ours in (("https://github.com/someorg/work.git", False), ("git@github.com:doyoungp-dev/depop-seller.git", True),
+                      ("https://github.com/doyoungp-dev/depop_seller", True)):
+        subprocess.run(["git", "remote", "remove", "origin"], cwd=repo, capture_output=True)
+        subprocess.run(["git", "remote", "add", "origin", url], cwd=repo, check=True, capture_output=True)
+        assert guard.in_this_repo(str(repo)) is ours, url
+
+
+def _pr(state="OPEN", merge_state="CLEAN", head="abc123", **checks):
     rollup = [{"name": name, "status": "COMPLETED", "conclusion": result} for name, result in checks.items()]
-    return json.dumps({"state": state, "mergeStateStatus": merge_state, "statusCheckRollup": rollup})
+    return json.dumps({"state": state, "mergeStateStatus": merge_state, "statusCheckRollup": rollup,
+                       "headRefName": "my-change", "headRefOid": head})
 
 
 @pytest.mark.parametrize(("answer", "passed"), [
@@ -135,11 +151,14 @@ def _pr(state="OPEN", merge_state="CLEAN", **checks):
     (_pr(**{"windows-latest": "SUCCESS", "macos-latest": None}), False),         # still running
     (_pr(**{"windows-latest": "SUCCESS", "macos-latest": "FAILURE"}), False),
     (_pr(**{"windows-latest": "SUCCESS"}), False),                               # one check missing
+    (_pr(head="older1", **{"windows-latest": "SUCCESS", "macos-latest": "SUCCESS"}), False),   # GitHub behind a push
     ("", False), ("not json", False), ("[]", False),                            # GitHub unreachable or odd
 ])
 def test_the_guard_reads_both_required_checks_from_github(answer, passed, monkeypatch):
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(guard, "_gh", lambda cwd, *args: seen.append(args) or answer)
+    # this computer last pushed abc123 to the branch
+    monkeypatch.setattr(guard, "_git", lambda cwd, *args: "abc123\n" if args[-1] == "refs/remotes/origin/my-change" else "")
     assert guard.checks_passed("9", ".") is passed
     assert seen[0][:3] == ("pr", "view", "9") and "doyoungp-dev/depop-seller" in seen[0]
 
@@ -195,6 +214,22 @@ def test_a_bare_push_from_main_waits_for_the_owner_but_one_from_a_branch_does_no
                                      "gh api graphql -f query='query { viewer { login } }'"])
 def test_reading_and_creating_pull_requests_is_not_mistaken_for_a_merge(command, tmp_path: Path):
     assert guard.decide(command, str(tmp_path), tmp_path) is None
+
+
+def test_a_pull_request_carrying_the_home_folder_or_a_key_is_stopped(tmp_path: Path):
+    home = tmp_path / "Users" / "Some Body"
+    (tmp_path / "clean.md").write_text("Fixes the guard.", encoding="utf-8")
+    (tmp_path / "leaky.md").write_text(f"Failed at {home}/Desktop/x.py", encoding="utf-8")
+    for command in ('gh pr create --title "Fix" --body "All tests pass"', "gh pr create --title Fix --body-file clean.md",
+                    "gh pr edit 9 --body-file clean.md", "gh pr view 9", "gh pr list"):
+        assert guard.decide(command, str(tmp_path), home) is None, command
+    for command in (f'gh pr create --title "Fix" --body "Failed at {home}/Desktop/x.py"',
+                    "gh pr create --title Fix --body-file leaky.md", "gh pr edit 9 -F leaky.md",
+                    f'gh pr comment 9 --body "key {FAKE_KEY}"', f'gh issue create --title "{home}"'):
+        decision, reason = guard.decide(command, str(tmp_path), home)
+        assert decision == "deny" and str(home) not in reason and FAKE_KEY not in reason, command
+    for command in ("gh pr create --title Fix --body-file missing.md", "gh pr create --title Fix --body-file -"):
+        assert guard.decide(command, str(tmp_path), home)[0] == "ask", command
 
 
 def test_merging_can_never_skip_the_checks_or_go_unattended(tmp_path: Path):

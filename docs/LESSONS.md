@@ -156,9 +156,13 @@ files" idea above, no file list decides anything: every change takes the same pa
 The independent review of this very change found that the first version trusted GitHub to hold the
 checks, when branch protection does not bind the owner's admin account; the guard now reads the
 checks on GitHub itself before a merge runs unasked. It also found the release had lost its prompt
-on the computer while pushing straight to `main`, and that the allow list only covered the Mac.
+on the computer while pushing straight to `main`, and that the allow list only covered the Mac. A
+second review found that pull request text, now posted unasked, never got the commit's privacy
+check, that `GH_REPO` could point a merge at another repository, and that GitHub can briefly report
+the previous commit's checks just after a push; the guard now covers all three.
 Tests: `test_a_merge_runs_by_itself_once_github_shows_both_checks_passed`,
 `test_a_merge_the_guard_cannot_confirm_waits_for_the_owner`,
+`test_a_pull_request_carrying_the_home_folder_or_a_key_is_stopped`,
 `test_routine_work_runs_freely_and_editing_the_rules_or_ci_asks`.
 
 **Lesson.** An approval is only a safeguard if it gets read. Put the person where users are

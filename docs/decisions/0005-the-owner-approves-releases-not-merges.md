@@ -25,7 +25,7 @@ gates in code (GitHub's environment, the guard reading GitHub) rather than by pr
 | Merges only if | both required checks passed on the pull request's latest commit, and the latest independent review left nothing unfixed | `guard.py` reads the checks on GitHub before the merge runs; `CLAUDE.md` (the review) |
 | The owner approves | every release: `release` on the computer (it pushes straight to `main`), then GitHub's `release` environment | `guard.py`; GitHub (required reviewer: the owner) |
 | Still asks | editing `.claude/` or `.github/`; a merge the guard cannot confirm; GitHub API calls that write; a push to `main`; a pushed version tag; `gh release` changes | ask rules in the settings, `guard.py` |
-| Never | reading `.env`; force push; `--admin`; `--auto`; committing a home folder path or a real-looking key | deny rules, `guard.py` |
+| Never | reading `.env`; force push; `--admin`; `--auto`; committing or posting (pull request text, comments) a home folder path or a real-looking key | deny rules, `guard.py` |
 
 The deep review (`code-reviewer`) runs only when the owner asks for one; the release skill no
 longer offers it.
@@ -44,13 +44,16 @@ check moves from each change to each release, where it covers all of them at onc
   not bind admins and the owner's account is one, so GitHub alone would accept a merge with checks
   pending. The guard therefore asks GitHub itself, just before the merge, whether the pull request
   is open, mergeable and green on both checks on its latest commit, and asks the owner when it
-  cannot confirm that (a push in the same command, no number, GitHub unreachable). `--admin` and
+  cannot confirm that (a push in the same command, no number, another repository through `-R`, `GH_REPO`
+  or the folder, GitHub's latest commit not being the one last pushed from here, GitHub unreachable). `--admin` and
   `--auto` are stopped. "Only after a clean independent review" is a rule Claude follows from
   `CLAUDE.md`; nothing in code can tell a clean review from a missing one.
 - **The guard is a seatbelt, not a lock.** It reads the text of each command. Code that a command
   runs - a test, a script - can do anything the computer's GitHub login allows without the guard
   seeing it, and the allow list lets tests run unasked. The protection against that is the
   independent review of every change and the owner's approval of every release, not the guard.
+- Pull requests are opened unasked, so their text gets the same check for anything personal as a
+  commit: it is just as public.
 - A change that weakens the tests could turn CI green. Edits to `.github/` ask, the independent
   review reads every test change, and the owner reads the release notes before approving; the deep
   review is there when a release deserves it.
