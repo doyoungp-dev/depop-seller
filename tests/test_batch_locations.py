@@ -346,6 +346,10 @@ def test_a_folder_the_system_keeps_the_app_out_of_does_not_break_batches_or_sett
     env = {b["name"]: b for b in settings.environment()["batch_list"]}
     assert env["20990101"]["photos"] == 8 and hint in env["Autumn knits"]["error"]
 
+    with pytest.raises(ValueError, match="Then you can delete it"):  # the dialog could not say what would go
+        server.delete_batch("Autumn knits")
+    assert blocked.is_dir()
+
 
 def test_claude_code_is_found_where_the_windows_app_keeps_it_now(tmp_path: Path, monkeypatch):
     """After a Claude app update on Windows, Claude Code moved out of the packaged app's

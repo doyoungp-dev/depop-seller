@@ -456,6 +456,10 @@ class ReviewServer:
         if not config.is_batch_folder(paths.root) or _same_place_key(paths.root) in {
                 _same_place_key(config.PRODUCT_IMAGE_DIR), _same_place_key(config.DATA_DIR), _same_place_key(Path.home())}:
             raise ValueError(f"{paths.root} is not a batch folder - nothing was deleted")
+        try:                                   # a folder the app cannot look into: it cannot say what would go
+            next(paths.raw.iterdir(), None)
+        except PermissionError:
+            raise ValueError(desktop.unreadable_folder(paths.root) + " Then you can delete it.") from None
         with self.lock:
             busy = (self.group_state.get(paths.batch, {}).get("running")
                     or self.white_state.get(paths.batch, {}).get("running")

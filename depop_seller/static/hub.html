@@ -255,11 +255,13 @@ function batchCard(b) {
   open.onclick = () => post('/batches/open', { name: b.name });
   const del = el('button', 'danger', 'Delete batch');
   del.onclick = () => askToDelete(b);
-  more.append(fromFolder, rename, open, del);
+  // a folder the system keeps the app out of: nothing can be added, and Delete waits until the app
+  // can see what is in it again (the dialog could not say what would go)
+  if (b.unreadable) more.append(rename, open); else more.append(fromFolder, rename, open, del);
   tools.append(main, more);
   card.appendChild(tools);
 
-  bindDrop(card, b.name, note);
+  if (!b.unreadable) bindDrop(card, b.name, note);
   return card;
 }
 
@@ -411,8 +413,7 @@ function askToDelete(b) {
   $('del-folder').textContent = b.folder;
   const what = $('del-what');
   what.innerHTML = '';
-  what.appendChild(el('li', null, b.unreadable ? 'its photo folder and every photo in it (the app cannot open it to count them)'
-    : b.photos ? `all ${b.photos} photo${b.photos === 1 ? '' : 's'} in it` : 'its photo folder (empty)'));
+  what.appendChild(el('li', null, b.photos ? `all ${b.photos} photo${b.photos === 1 ? '' : 's'} in it` : 'its photo folder (empty)'));
   if (b.has_manifest) what.appendChild(el('li', null, `the grouping into ${b.items} item${b.items === 1 ? '' : 's'}, and the descriptions written for them`));
   if (b.listed) what.appendChild(el('li', null, `the record of which ${b.listed} item${b.listed === 1 ? ' is' : 's are'} listed on Depop (your Depop listings themselves stay)`));
   const bin = (INFO.platform === 'mac') ? 'the Trash' : 'the Recycle Bin';
