@@ -17,7 +17,7 @@ from typing import Any
 
 from . import config, db, desktop
 from .config import DEFAULT_MODEL, MAX_PHOTOS_PER_ITEM, BatchPaths, batch_paths, load_api_key
-from .manifest import items, read_manifest, summary, write_manifest
+from .manifest import crop_text, items, read_manifest, summary, write_manifest
 
 log = logging.getLogger(__name__)
 MODELS = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"]
@@ -128,7 +128,8 @@ class ReviewServer:
             m = meta.get(item_id, {})
             out.append({
                 "id": item_id,
-                "photos": [{"seq": r.seq, "stem": r.stem, "file": r.raw_file, "view": r.view, "rotate": r.rotate}
+                "photos": [{"seq": r.seq, "stem": r.stem, "file": r.raw_file, "view": r.view, "rotate": r.rotate,
+                            "crop": crop_text(r.crop)}
                            for r in group],
                 "status": m.get("status") or "sorted",
                 "description": m.get("description") or "",
@@ -328,7 +329,7 @@ class ReviewServer:
         for r in group[:MAX_PHOTOS_PER_ITEM]:
             s.large_image(r.stem)  # convert now so the extension's fetches are instant
             photos.append({"name": f"{item_id}_{r.photo_no}.jpg",
-                           "url": f"{base_url}/large/{r.stem}.jpg?batch={s.paths.batch}&r={r.rotate}"})
+                           "url": f"{base_url}/large/{r.stem}.jpg?batch={s.paths.batch}&r={r.rotate}&c={crop_text(r.crop)}"})
         conn = db.connect()
         try:
             db.sync_from_manifest(conn, s.paths.batch, s.rows)

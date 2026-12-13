@@ -18,14 +18,27 @@ pillow_heif.register_heif_opener()
 log = logging.getLogger(__name__)
 
 
+def turn_and_crop(im: Image.Image, rotate: int = 0, crop: tuple[int, int, int, int] | None = None) -> Image.Image:
+    """The reviewer's Rotate, then Crop (a box in CROP_SCALE parts of the turned picture)."""
+    from .manifest import CROP_SCALE
+
+    if rotate:
+        im = im.rotate(-rotate, expand=True)
+    if crop:
+        x, y, w, h = crop
+        W, H = im.size
+        box = (round(x * W / CROP_SCALE), round(y * H / CROP_SCALE),
+               round((x + w) * W / CROP_SCALE), round((y + h) * H / CROP_SCALE))
+        im = im.crop(box)
+    return im
+
+
 def convert(src: Path, dst: Path, max_px: int = OUTPUT_MAX_PX, quality: int = OUTPUT_JPEG_QUALITY,
-            rotate: int = 0) -> None:
+            rotate: int = 0, crop: tuple[int, int, int, int] | None = None) -> None:
     """HEIC/JPEG/PNG -> upright RGB JPEG, long edge <= max_px, EXIF stripped, then turned `rotate`
-    degrees clockwise (the reviewer's Rotate; the source file is only read)."""
+    degrees clockwise and cut to `crop` (the reviewer's Rotate and Crop; the source is only read)."""
     with Image.open(src) as opened:
-        im = ImageOps.exif_transpose(opened).convert("RGB")
-        if rotate:
-            im = im.rotate(-rotate, expand=True)
+        im = turn_and_crop(ImageOps.exif_transpose(opened).convert("RGB"), rotate, crop)
         if max(im.size) > max_px:
             im.thumbnail((max_px, max_px), Image.Resampling.LANCZOS)
         im.save(dst, "JPEG", quality=quality, optimize=True)
@@ -53,7 +66,7 @@ def apply_batch(
     for i, r in enumerate(kept, 1):
         white = paths.white / f"{r.stem}.jpg"
         convert(white if config.WHITE_BACKGROUND and white.is_file() else paths.raw / r.raw_file, dst / names[r.raw_file],
-                max_px=max_px, rotate=r.rotate)
+                max_px=max_px, rotate=r.rotate, crop=r.crop)
         if progress:
             progress(i, len(kept))
         if i % 25 == 0 or i == len(kept):

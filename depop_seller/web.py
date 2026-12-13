@@ -42,7 +42,8 @@ Routes:
   GET  /batches               every batch folder with its status, plus API key availability
   GET  /state?batch=          current grouping as JSON (404 if the batch has no manifest yet)
   GET  /thumbs/<file>?batch=  cached thumbnail
-  GET  /large/<file>?batch=   2048 px JPEG (the white-background version if there is one), made on first request
+  GET  /large/<file>?batch=   2048 px JPEG (the white-background version if there is one), made on first request;
+                              &full=1 the whole turned picture, ignoring the crop
   GET  /white/status?batch=   {running, phase, done, total, error, model, white: {stem: stamp}}
   POST /white?batch=          {"stems": [...], "download": bool}: put the clothes on white (background thread)
   POST /white/restore?batch=  {"stems": [...]}: bring the original photos back
@@ -305,6 +306,9 @@ class ReviewHandler(BaseHTTPRequestHandler):
                     return
                 if kind == "thumbs":
                     file = self.server_state.session(batch).thumb_image(name[:-4])
+                elif parse_qs(urlsplit(self.path).query).get("full") == ["1"]:
+                    # the whole turned picture, for drawing a new crop on the Review page
+                    file = self.server_state.session(batch).original_large(name[:-4], uncropped=True)
                 else:
                     file = self.server_state.session(batch).large_image(name[:-4])
                 if file is None:

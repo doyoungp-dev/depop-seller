@@ -1413,3 +1413,50 @@ def test_review_saves_every_change_by_itself():
     assert 'id="btn-save"' not in html and "btn-save" not in html                   # no Save button to forget
     assert "function edited()" in html and "saveTimer = setTimeout(save, 500)" in html
     assert "rotations:" in html and "lb-rot-left" in html and "lb-rot-right" in html
+
+
+def test_a_crop_keeps_part_of_every_copy_but_never_changes_the_photo(batch):
+    """Review's Crop: a box in ten-thousandths of the turned picture, stored in manifest.csv and
+    applied after the rotation to the thumbnail, the large picture and sort_image."""
+    from PIL import Image
+
+    from depop_seller.manifest import parse_crop
+
+    raw = batch.raw / "IMG_1003.jpg"
+    with Image.open(raw) as im:
+        exif = im.info.get("exif")
+    Image.new("RGB", (200, 100), (200, 40, 40)).save(raw, "JPEG", exif=exif)
+    rows, session = _cover_first_session(batch)
+    before = raw.read_bytes()
+    st = session.state()
+    payload = {"items": [[p["seq"] for p in i["photos"]] for i in st["items"]],
+               "unused": [p["seq"] for p in st["unused"]], "deleted": [p["seq"] for p in st["deleted"]],
+               "rotations": {"3": 90}, "crops": {"3": "0,0,5000,2500"}}
+    after = session.save(payload)
+    assert next(p for i in after["items"] for p in i["photos"] if p["seq"] == 3)["crop"] == "0,0,5000,2500"
+    assert next(r for r in read_manifest(batch.manifest) if r.seq == 3).crop == (0, 0, 5000, 2500)
+    with Image.open(session.large_image("IMG_1003")) as im:
+        assert im.size == (50, 50)                         # turned to 100x200, then the top-left half x quarter
+    with Image.open(session.original_large("IMG_1003", uncropped=True)) as im:
+        assert im.size == (100, 200)                       # the whole turned picture, for drawing a new crop
+    with Image.open(session.thumb_image("IMG_1003")) as im:
+        assert im.size[0] == im.size[1]
+    apply_batch(batch, read_manifest(batch.manifest))
+    with Image.open(batch.sort_image / "1_1.jpg") as im:
+        assert im.size == (50, 50)
+    assert raw.read_bytes() == before
+    for bad in ("0,0,20000,100", "1,2,3", "0,0,50,50", "a,b,c,d"):
+        with pytest.raises(ValueError):
+            parse_crop(bad, "test")
+    assert parse_crop("0,0,10000,10000", "test") is None   # the whole picture is no crop
+    session.save(payload | {"crops": {"3": ""}})
+    with Image.open(session.large_image("IMG_1003")) as im:
+        assert im.size == (100, 200)
+
+
+def test_review_can_undo_and_crop():
+    from importlib.resources import files as pkg_files
+
+    html = (pkg_files("depop_seller") / "static" / "review.html").read_text(encoding="utf-8")
+    assert 'id="btn-undo"' in html and "function undo()" in html and "UNDO.push(LAST)" in html
+    assert 'id="lb-crop"' in html and "crops:" in html and "&full=1" in html

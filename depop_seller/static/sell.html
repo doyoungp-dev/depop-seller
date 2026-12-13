@@ -148,7 +148,8 @@ let B = null, S = null, INFO = null;
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const q = (path) => path + (path.includes('?') ? '&' : '?') + 'batch=' + encodeURIComponent(B);
-const rq = (p) => (p.rotate ? '&r=' + p.rotate : '');   // a turned photo must not show the cached picture
+// a turned or cropped photo must not show the cached picture
+const rq = (p) => (p.rotate ? '&r=' + p.rotate : '') + (p.crop ? '&c=' + p.crop : '');
 const post = (path, body) => fetch(q(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 
 
@@ -230,7 +231,7 @@ function render() {
 
 // What a card shows, so a refresh can redraw only the cards that actually changed.
 function snapshot(it) {
-  return JSON.stringify([it.status, it.listed_on, it.title, it.description, it.facts, it.depop_url, it.draft, it.photos.map(p => [p.seq, p.rotate])]);
+  return JSON.stringify([it.status, it.listed_on, it.title, it.description, it.facts, it.depop_url, it.draft, it.photos.map(p => [p.seq, p.rotate, p.crop])]);
 }
 
 // While descriptions are being written: redraw changed cards only, and never one being typed in

@@ -115,6 +115,7 @@
     <label>Go to item <input id="goto" type="number" min="1" style="width:70px"></label>
     <button id="btn-arrange" title="Order every item's photos front, back, side, label, detail, flaw">Auto-arrange all</button>
     <button id="btn-trim" title="For every item over the photo limit: move burst duplicates and the lowest-priority views to Unused">Trim all to 8</button>
+    <button id="btn-undo" title="Undo the last change (Cmd+Z or Ctrl+Z); press again to go further back" disabled>&#x21B6; Undo</button>
     <button id="btn-reload">Reload</button>
     <button id="btn-apply" class="success">Approve &amp; write sort_image</button>
     <span id="status"></span>
@@ -143,10 +144,10 @@
     <b>Delete</b> when you don't want it at all. <b>Delete item</b> on a card removes the whole item.
     The <b>&#x2715;</b> on a photo deletes just that photo; deleted photos are listed at the very bottom with <b>&#x21A9;</b> to bring one back; the original files are never touched.
     <span id="white-help" hidden>Tick the box on photos and press <b>White Background</b> to cut the clothes out onto plain white (originals are kept; <b>Restore original</b> undoes it).</span>
-    <b>Click a photo</b> to see it large (arrow keys step through the item, Esc closes); <b>Rotate left / right</b> there turns a photo that is not upright.
+    <b>Click a photo</b> to see it large (arrow keys step through the item, Esc closes); <b>Rotate left / right</b> there turns a photo that is not upright, and <b>Crop</b> keeps only part of it.
     Use <b>Merge into #</b> on a card to move all of its photos to another item, and the dropdown under a photo to fix its view.
     Red outline = the model was unsure this photo belongs to its item; amber = fairly sure; orange time gap = 2+ minutes since the previous shot.
-    Every change saves itself to manifest.csv straight away; <b>Approve</b> then copies everything into sort_image/.
+    Every change saves itself to manifest.csv straight away; <b>Undo</b> (or Cmd/Ctrl+Z) steps back one change at a time. <b>Approve</b> then copies everything into sort_image/.
   </div>
   <div id="items"></div>
   </div>
@@ -162,14 +163,24 @@
 <div id="lightbox" hidden>
   <button class="close" title="Close (Esc)">&#x2715;</button>
   <button class="nav prev" title="Previous (&larr;)">&#x2039;</button>
-  <img id="lb-img" alt="">
+  <div id="lb-stage">
+    <img id="lb-img" alt="">
+    <div id="crop-box" hidden><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
+  </div>
   <button class="nav next" title="Next (&rarr;)">&#x203A;</button>
   <div class="lb-cap">
     <span id="lb-text"></span>
     <button id="lb-rot-left" class="small" title="Turn this photo a quarter to the left">&#x21BA; Rotate left</button>
     <button id="lb-rot-right" class="small" title="Turn this photo a quarter to the right">&#x21BB; Rotate right</button>
+    <button id="lb-crop" class="small" title="Keep only part of this photo">&#x2702; Crop</button>
     <button id="lb-unused" class="small">Move to Unused</button>
     <button id="lb-delete" class="small">Delete photo</button>
+  </div>
+  <div class="lb-cap" id="lb-crop-cap" hidden>
+    <span>Drag the box or its corners to the part to keep.</span>
+    <button id="crop-apply" class="small">Apply crop</button>
+    <button id="crop-clear" class="small">Remove crop</button>
+    <button id="crop-cancel" class="small">Cancel</button>
   </div>
 </div>
 <div id="selbar" hidden>
@@ -192,13 +203,15 @@ let INFO = null;       // /batches response
 let dirty = false;     // changes not saved yet: every change saves itself a moment later
 let edits = 0;         // counts changes, so a save that finishes after a newer change does not mark it saved
 let saveTimer = null, saving = null;
+let UNDO = [];         // earlier looks of the batch, newest last, for Undo
+let LAST = null;       // the look now, as Undo would bring it back
 let dragSeq = null;
 const SEL = new Set();   // stems of the ticked photos (kept outside the DOM: cards are redrawn)
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-// a new cut-out or a turned photo must not show the cached picture
-const wq = (p) => (p.white ? '&w=' + p.white : '') + (p.rotate ? '&r=' + p.rotate : '');
+// a new cut-out or a turned or cropped photo must not show the cached picture
+const wq = (p) => (p.white ? '&w=' + p.white : '') + (p.rotate ? '&r=' + p.rotate : '') + (p.crop ? '&c=' + p.crop : '');
 const q = (path) => path + (path.includes('?') ? '&' : '?') + 'batch=' + encodeURIComponent(B);
 
 
@@ -256,6 +269,7 @@ async function load() {
   if (res.status === 404) { S = null; dirty = false; showGroupPanel(); return; }
   S = await res.json();
   dirty = false;
+  UNDO = []; LAST = snap(); updateUndo();
   showReview(true);
   SUG = await (await fetch(q('/suggestions'))).json();
   render();
@@ -375,10 +389,56 @@ function changed() { renumber(); render(); edited(); }
 // Every change - order, moves, deletions, views, rotations - is saved on its own, half a second
 // after the last one, so there is no Save button to forget.
 function edited() {
-  dirty = true; edits++;
-  document.title = '* Depop Seller – Review ' + S.batch;
+  markEdit();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 500);
+}
+
+function markEdit() {
+  if (LAST) UNDO.push(LAST);
+  if (UNDO.length > 200) UNDO.shift();
+  LAST = snap();
+  dirty = true; edits++;
+  document.title = '* Depop Seller – Review ' + S.batch;
+  updateUndo();
+}
+
+// ---- undo ----------------------------------------------------------------------------
+// A look of the batch: which photo is where, and each photo's view, rotation and crop.
+
+function snap() {
+  const ps = allPhotos();
+  return JSON.stringify({
+    items: S.items.map(i => i.photos.map(p => p.seq)),
+    unused: S.unused.map(p => p.seq), deleted: S.deleted.map(p => p.seq),
+    view: Object.fromEntries(ps.map(p => [p.seq, p.view])),
+    rotate: Object.fromEntries(ps.map(p => [p.seq, p.rotate || 0])),
+    crop: Object.fromEntries(ps.map(p => [p.seq, p.crop || ''])),
+  });
+}
+
+function updateUndo() {
+  $('btn-undo').disabled = !UNDO.length;
+  $('btn-undo').textContent = '\u21B6 Undo' + (UNDO.length ? ` (${UNDO.length})` : '');
+}
+
+async function undo() {
+  if (!UNDO.length || CROP) return;
+  const was = JSON.parse(UNDO.pop());
+  const bySeq = new Map(allPhotos().map(p => [p.seq, p]));
+  const pick = (seqs) => seqs.map(s => bySeq.get(s)).filter(Boolean);
+  S.items = was.items.map(seqs => ({ id: 0, photos: pick(seqs) }));
+  S.unused = pick(was.unused); S.deleted = pick(was.deleted);
+  for (const p of bySeq.values()) { p.view = was.view[p.seq]; p.rotate = was.rotate[p.seq]; p.crop = was.crop[p.seq]; }
+  renumber();
+  LAST = snap();
+  dirty = true; edits++;
+  updateUndo();
+  // saved before drawing, so a turned or cropped photo is fetched as it now is
+  const ok = await save();
+  render();
+  if (LB) { if (ok && findPhoto(LB.seq)) openLightbox(LB); else closeLightbox(); }
+  setStatus(ok ? 'Undone, ' + (UNDO.length ? UNDO.length + ' more to undo' : 'nothing more to undo') : 'Undo not saved', !ok);
 }
 
 // index is the position in targetList *without* the dragged photo.
@@ -648,10 +708,10 @@ function openLightbox(p) {
   $('lightbox').hidden = false;
 }
 
-function closeLightbox() { $('lightbox').hidden = true; LB = null; }
+function closeLightbox() { if (CROP) endCrop(); $('lightbox').hidden = true; LB = null; }
 
 function stepLightbox(delta) {
-  if (!LB) return;
+  if (!LB || CROP) return;
   const list = lightboxList();
   const i = list.indexOf(LB);
   const n = list[(i + delta + list.length) % list.length];
@@ -661,13 +721,21 @@ function stepLightbox(delta) {
 $('lightbox').querySelector('.close').onclick = closeLightbox;
 $('lightbox').querySelector('.prev').onclick = () => stepLightbox(-1);
 $('lightbox').querySelector('.next').onclick = () => stepLightbox(1);
-$('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) closeLightbox(); });
+$('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox') && !CROP) closeLightbox(); });
+$('btn-undo').onclick = undo;
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && S && !(e.target instanceof Element && e.target.closest('input, select, textarea'))) {
+    e.preventDefault();
+    undo();
+  }
+});
 $('lb-rot-left').onclick = () => rotateShown(-90);
 $('lb-rot-right').onclick = () => rotateShown(90);
 $('lb-delete').onclick = () => { const p = LB; const list = lightboxList(); const nxt = list.length > 1 ? list[(list.indexOf(p) + 1) % list.length] : null; movePhoto(p.seq, S.deleted, 10**9); if (nxt && nxt !== p) openLightbox(nxt); else closeLightbox(); };
 $('lb-unused').onclick = () => { const p = LB; const list = lightboxList(); const nxt = list.length > 1 ? list[(list.indexOf(p) + 1) % list.length] : null; movePhoto(p.seq, S.unused, 10**9); if (nxt && nxt !== p) openLightbox(nxt); else closeLightbox(); };
 document.addEventListener('keydown', (e) => {
   if (!LB) return;
+  if (CROP) { if (e.key === 'Escape') { const p = CROP.p; endCrop(); openLightbox(p); } return; }
   if (e.key === 'Escape') closeLightbox();
   else if (e.key === 'ArrowLeft') stepLightbox(-1);
   else if (e.key === 'ArrowRight') stepLightbox(1);
@@ -772,6 +840,7 @@ async function save() {
     deleted: S.deleted.map(p => p.seq),
     views: Object.fromEntries(allPhotos().map(p => [p.seq, p.view])),
     rotations: Object.fromEntries(allPhotos().map(p => [p.seq, p.rotate || 0])),
+    crops: Object.fromEntries(allPhotos().map(p => [p.seq, p.crop || ''])),
   };
   setStatus('Saving…');
   saving = (async () => {
@@ -800,9 +869,93 @@ async function rotateShown(quarter) {
   if (!LB) return;
   const p = LB;
   p.rotate = ((p.rotate || 0) + quarter + 360) % 360;
-  dirty = true; edits++;
+  if (p.crop) {                         // the kept part turns with the photo
+    const [x, y, w, h] = p.crop.split(',').map(Number);
+    p.crop = (quarter > 0 ? [10000 - y - h, x, h, w] : [y, 10000 - x - w, h, w]).join(',');
+  }
+  markEdit();
   if (await save()) { render(); if (LB === p) openLightbox(p); }
 }
+
+// ---- crop ----------------------------------------------------------------------------
+// The large view shows the whole turned photo with a box on it; the box is kept in percent of
+// the picture and saved as ten-thousandths, which the server applies to every copy it makes.
+
+let CROP = null;     // {p, box: [x, y, w, h] in percent} while cropping
+
+function setCropBox() {
+  const [x, y, w, h] = CROP.box, b = $('crop-box');
+  Object.assign(b.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
+}
+
+function startCrop() {
+  if (!LB) return;
+  const p = LB;
+  const box = p.crop ? p.crop.split(',').map(v => Number(v) / 100) : [5, 5, 90, 90];
+  CROP = { p, box };
+  const img = $('lb-img');
+  img.src = q('/large/' + encodeURIComponent(p.stem) + '.jpg') + '&full=1' + (p.rotate ? '&r=' + p.rotate : '');
+  $('crop-box').hidden = false;
+  setCropBox();
+  $('lb-crop-cap').hidden = false;
+  $('lightbox').querySelector('.lb-cap').hidden = true;
+  $('lightbox').classList.add('cropping');
+  $('crop-clear').hidden = !p.crop;
+}
+
+function endCrop() {
+  CROP = null;
+  $('crop-box').hidden = true;
+  $('lb-crop-cap').hidden = true;
+  $('lightbox').querySelector('.lb-cap').hidden = false;
+  $('lightbox').classList.remove('cropping');
+}
+
+async function finishCrop(value) {
+  const p = CROP.p;
+  endCrop();
+  if ((p.crop || '') !== value) {
+    p.crop = value;
+    markEdit();
+    if (await save()) render();
+  }
+  if (LB === p) openLightbox(p);
+}
+
+$('crop-box').addEventListener('pointerdown', (e) => {
+  if (!CROP) return;
+  e.preventDefault(); e.stopPropagation();
+  const handle = e.target.dataset.h || 'move';
+  const rect = $('lb-img').getBoundingClientRect();
+  const start = [...CROP.box], sx = e.clientX, sy = e.clientY;
+  const MIN = 5;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const move = (ev) => {
+    const dx = (ev.clientX - sx) / rect.width * 100, dy = (ev.clientY - sy) / rect.height * 100;
+    let [x, y, w, h] = start;
+    if (handle === 'move') { x = clamp(x + dx, 0, 100 - w); y = clamp(y + dy, 0, 100 - h); }
+    else {
+      if (handle.includes('w')) { const nx = clamp(x + dx, 0, x + w - MIN); w += x - nx; x = nx; }
+      if (handle.includes('e')) { w = clamp(w + dx, MIN, 100 - x); }
+      if (handle.includes('n')) { const ny = clamp(y + dy, 0, y + h - MIN); h += y - ny; y = ny; }
+      if (handle.includes('s')) { h = clamp(h + dy, MIN, 100 - y); }
+    }
+    CROP.box = [x, y, w, h];
+    setCropBox();
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+});
+
+$('lb-crop').onclick = startCrop;
+$('crop-cancel').onclick = () => { const p = CROP.p; endCrop(); openLightbox(p); };
+$('crop-clear').onclick = () => finishCrop('');
+$('crop-apply').onclick = () => {
+  let [x, y, w, h] = CROP.box.map(v => Math.round(v * 100));
+  w = Math.min(w, 10000 - x); h = Math.min(h, 10000 - y);
+  finishCrop(x <= 0 && y <= 0 && w >= 10000 && h >= 10000 ? '' : [x, y, w, h].join(','));
+};
 
 async function apply() {
   if (!(await save())) return;
