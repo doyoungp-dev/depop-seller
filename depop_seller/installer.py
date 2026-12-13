@@ -242,7 +242,8 @@ def private_folders(root: Path) -> list[Path]:
     same shared `runneradmin` that many libraries were themselves built in (numpy and jiter name
     it in their files), so there it would only be a false alarm. The project folder always counts."""
     folders = [root.resolve()]
-    if os.environ.get("GITHUB_ACTIONS") != "true":
+    hosted = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    if not hosted:                      # a self-hosted runner is someone's own computer
         folders.insert(0, Path.home())
     return folders
 

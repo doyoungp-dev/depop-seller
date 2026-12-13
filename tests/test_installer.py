@@ -194,7 +194,11 @@ def test_the_home_folder_is_checked_everywhere_except_on_githubs_shared_build_ma
     """On the owner's computer the home folder carries a real name, so the bundle may never name it.
     GitHub's build machines all share `runneradmin`, which libraries built there name too."""
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
     assert installer.private_folders(tmp_path) == [Path.home(), tmp_path.resolve()]
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")              # someone's own computer as a runner
+    assert installer.private_folders(tmp_path) == [Path.home(), tmp_path.resolve()]
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
     assert installer.private_folders(tmp_path) == [tmp_path.resolve()]
     assert "private_folders(root)" in inspect.getsource(installer.build)
