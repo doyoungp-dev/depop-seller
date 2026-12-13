@@ -188,3 +188,13 @@ def test_launcher_in_an_installed_copy_starts_the_bundled_app():
     bundled = cmd.index(r'if exist "..\runtime\pythonw.exe"')
     assert bundled < cmd.index("setup.ps1")               # checked before any setup could start
     assert r'start "" "..\runtime\pythonw.exe" -m depop_seller hub' in cmd
+
+
+def test_the_home_folder_is_checked_everywhere_except_on_githubs_shared_build_machines(tmp_path: Path, monkeypatch):
+    """On the owner's computer the home folder carries a real name, so the bundle may never name it.
+    GitHub's build machines all share `runneradmin`, which libraries built there name too."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert installer.private_folders(tmp_path) == [Path.home(), tmp_path.resolve()]
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert installer.private_folders(tmp_path) == [tmp_path.resolve()]
+    assert "private_folders(root)" in inspect.getsource(installer.build)

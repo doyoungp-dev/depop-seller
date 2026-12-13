@@ -236,6 +236,17 @@ def _spellings(folder: Path) -> set[str]:
     return names
 
 
+def private_folders(root: Path) -> list[Path]:
+    """The folders of the build machine that must not be named anywhere in the bundle. The home
+    folder is what carries a person's name - except on GitHub's build machines, where it is the
+    same shared `runneradmin` that many libraries were themselves built in (numpy and jiter name
+    it in their files), so there it would only be a false alarm. The project folder always counts."""
+    folders = [root.resolve()]
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        folders.insert(0, Path.home())
+    return folders
+
+
 def check_no_local_paths(stage: Path, *folders: Path) -> None:
     """Refuse a bundle in which any file names one of these folders of the release machine, in
     UTF-8 or UTF-16, in any case."""
@@ -296,7 +307,7 @@ def build(root: Path, release_zip: Path, version: str, *, say=print) -> Path:
     stage_app(stage, release_zip)
     say(f"   {strip_build_paths(stage)} compiled files re-pointed inside the bundle")
     smoke_test(stage, version, say=say)                            # on exactly the files that ship
-    check_no_local_paths(stage, Path.home(), root.resolve())
+    check_no_local_paths(stage, *private_folders(root))
     check_path_lengths(stage)
     setup = compile_setup(root, stage, root / "dist", version)
     say(f"   {setup.name}: {setup.stat().st_size / 1024 / 1024:.1f} MB")
