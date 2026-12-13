@@ -4,6 +4,10 @@ What changed in each release of Depop Seller, newest first. The same notes appea
 [releases page](https://github.com/doyoungp-dev/depop-seller/releases) and in the app under
 **Settings → Updates**. `python -m depop_seller release` adds each new release here.
 
+## 1.1.10 - 2026-12-13
+
+On a Mac, Depop Seller now opens in its own window: the Dock, full screen and Mission Control show the Depop Seller icon instead of Google Chrome's. The first time, macOS asks once to let it open batches kept on your Desktop - press Allow. The Chrome app from 1.1.7 is no longer needed and can be removed in chrome://apps.
+
 ## 1.1.9 - 2026-12-12
 
 - If your Mac does not let Depop Seller open a batch's folder (for example one kept on your Desktop), the Batches and Settings pages now still work, Settings > Install as an app included. That batch says how to let the app in: System Settings > Privacy & Security > Files and Folders.
