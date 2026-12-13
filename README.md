@@ -180,11 +180,13 @@ python -m venv .venv
 
 The tests use tiny synthetic images and never call the API. GitHub runs them on Windows and on a Mac for every push ([tests](https://github.com/doyoungp-dev/depop-seller/actions/workflows/tests.yml)).
 
-Releasing a new version is one command, run from a clean `main`. It runs the tests, sets the
-version, commits, tags, builds `DepopSeller.zip` from the committed files and checks it the way the
-app's updater will, builds the Windows installer around it and starts the bundled copy to prove it
-runs, pushes, and publishes the GitHub release with both files. Every installed copy then offers
-it under **Check for updates**.
+Releasing a new version is one command, run from a clean `main` on Windows or a Mac. It checks
+that the tests passed on GitHub for that commit, sets the version, commits, tags and pushes. The tag
+starts the [release workflow](https://github.com/doyoungp-dev/depop-seller/actions/workflows/release.yml):
+GitHub tests it again on Windows and macOS, builds `DepopSeller.zip` from the committed files (checked
+the way the app's updater will), `DepopSeller-Mac.zip` and the Windows installer (starting the bundled
+copy to prove it runs), and publishes all three once the maintainer approves the release. Every
+installed copy then offers it under **Check for updates**.
 
 ```bash
 .venv\Scripts\python.exe -m depop_seller release --dry-run
@@ -193,8 +195,8 @@ it under **Check for updates**.
 
 The first shows everything that would happen and stops; the second does it (next patch version by
 default, or name one: `release 1.1.0`). It needs the [GitHub CLI](https://cli.github.com/) signed
-in and [Inno Setup](https://jrsoftware.org/isdl.php) 6, the free installer builder (it can be
-installed for the current user only). The installer bundles Python's official embeddable build
+in; GitHub's own Windows machine has [Inno Setup](https://jrsoftware.org/isdl.php), the free
+installer builder, so nothing else is needed locally. The installer bundles Python's official embeddable build
 with the exact library versions the tests ran against; `installer/DepopSeller.iss` describes it.
 
 ### Command line

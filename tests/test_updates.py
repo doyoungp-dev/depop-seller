@@ -457,3 +457,59 @@ def test_release_zip_holds_only_committed_files_and_passes_the_updater(tmp_path:
     assert {n.split("/", 1)[0] for n in mac_names} == {"Depop Seller"}
     assert {n.split("/", 1)[1] for n in mac_names} == names
     assert {n.split("/", 1)[0] for n in zipfile.ZipFile(zip_path).namelist()} == {updates.ZIP_ROOT}
+
+
+def test_a_release_waits_for_the_tests_on_github_for_exactly_that_commit(monkeypatch):
+    """Releasing no longer runs the tests on the owner's computer: GitHub's Windows and Mac runs
+    for the very commit being released must have passed."""
+    answers: dict[str, str] = {}
+
+    def fake_run(*args: str, root, check=True):
+        assert "head_sha=abc123" in args[2]
+        return answers["runs"]
+
+    monkeypatch.setattr(release, "_run", fake_run)
+    for runs, verdict in [
+        ("completed success", "success"),
+        ("completed failure" + chr(10) + "completed success", "success"),      # a re-run that passed counts
+        ("in_progress ", "still running"),
+        ("completed failure", "failed"),
+        ("", "has not tested this commit"),
+    ]:
+        answers["runs"] = runs
+        assert verdict in release.tests_on_github("gh", Path("."), "abc123")
+
+
+def test_the_release_page_gets_the_same_notes_as_the_changelog(tmp_path: Path):
+    nl = chr(10)
+    (tmp_path / release.CHANGELOG).write_text(
+        "# Changelog" + nl + nl + "## 2.0.0 - 2027-01-02" + nl + nl + "- New" + nl + "- Fixed" + nl + nl
+        + "## 1.9.0 - 2026-12-01" + nl + nl + "- Older" + nl, encoding="utf-8")
+    assert release.changelog_notes(tmp_path, "2.0.0") == "- New" + nl + "- Fixed"
+    assert release.changelog_notes(tmp_path, "1.9.0") == "- Older"
+    with pytest.raises(release.ReleaseError, match="no notes for 3.0.0"):
+        release.changelog_notes(tmp_path, "3.0.0")
+
+
+def test_github_builds_a_release_only_for_a_tag_that_matches_the_code(tmp_path: Path):
+    project = _tree(tmp_path / "checkout", {"depop_seller/__init__.py": OLD_INIT})
+    with pytest.raises(release.ReleaseError, match="not a release tag"):
+        release.build_for_github("latest", root=project)
+    with pytest.raises(release.ReleaseError, match="the code says 1.0.0, but the tag is v2.0.0"):
+        release.build_for_github("v2.0.0", root=project)
+
+
+def test_the_release_workflow_tests_first_and_waits_for_the_owner():
+    """The workflow file is the other half of `release`: pin what keeps it safe."""
+    from depop_seller import config
+
+    text = (config.PROJECT_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'tags: ["v*.*.*"]' in text and "pull_request" not in text      # only a pushed version tag starts it
+    assert "uses: ./.github/workflows/tests.yml" in text and "needs: tests" in text
+    assert "environment: release" in text                                  # the owner's approval on GitHub
+    assert "secrets." not in text                                          # needs no secret at all
+    assert "${{ github.ref_name }}\"" not in text                          # the tag goes through env, not the script
+    for asset in (updates.INSTALLER_NAME, updates.ASSET_NAME, release.MAC_ASSET):
+        assert f"dist/{asset}" in text                                     # never a release missing a file
+    tests = (config.PROJECT_ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "workflow_call:" in tests

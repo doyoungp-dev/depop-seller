@@ -1,7 +1,7 @@
 # Runs the whole test suite on a fresh Windows machine and a fresh Mac on every push, so a change
 # made on one system that breaks the other shows up as a red X on the commit within minutes.
 # Free on this public repository (GitHub's standard runners). It only tests: nothing is built or
-# published here - releases are still made by hand with `python -m depop_seller release`.
+# published here. release.yml runs it too, first, for every version tag it publishes.
 # No secrets: the tests use synthetic photos and fake keys, never the Anthropic API.
 
 name: tests
@@ -11,6 +11,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:          # a "Run workflow" button on the Actions tab
+  workflow_call:              # release.yml tests the tagged commit with exactly these steps
 
 permissions:
   contents: read

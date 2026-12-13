@@ -1,19 +1,23 @@
 ---
 name: release
-description: Publish a new Depop Seller release to its users (Windows release machine only). Use when the owner asks to release, publish or ship a version, or to get a change to sellers.
+description: Publish a new Depop Seller release to its users, from Windows or the MacBook (GitHub builds and publishes it). Use when the owner asks to release, publish or ship a version, or to get a change to sellers.
 ---
 
 # Release Depop Seller
 
 A release reaches every installed copy through **Check for updates**, so it is never a side effect of
-other work. The owner says yes to publishing; `.claude/hooks/guard.py` asks for it as well.
+other work. The owner says yes twice: `.claude/hooks/guard.py` asks before `release` runs, and GitHub's
+`release` environment waits for the owner's approval before anything is published.
+
+Either machine works: `release` only checks, sets the version, commits, tags and pushes. The tag
+starts `.github/workflows/release.yml`, which tests on Windows and macOS, builds the three files on a
+fresh Windows machine and publishes them once approved.
 
 ## Before
 
-1. Be on the Windows machine (Inno Setup builds the installer there): `git switch main`, `git pull`,
-   and a clean `git status`.
+1. `git switch main`, `git pull`, and a clean `git status`.
 2. CI must be green on `HEAD`: `gh run list --repo doyoungp-dev/depop-seller --commit $(git rev-parse HEAD)`.
-   A red run means a test failed on Windows or macOS; read its log before going on.
+   `release` refuses otherwise. A red run means a test failed on Windows or macOS; read its log first.
 3. Read **Check on a Mac** in `CLAUDE.md`. If an unchecked line covers a change going into this
    release, tell the owner; they decide whether it waits.
 4. Draft the notes from `git log <last tag>..HEAD --format=%s` in plain words for sellers. Add:
@@ -21,7 +25,8 @@ other work. The owner says yes to publishing; `.claude/hooks/guard.py` asks for 
      press the reload arrow on Depop Seller";
    - if `project.dependencies` in `pyproject.toml` changed: installed Windows copies will be sent to
      the new installer instead of updating in place. Raise this with the owner before going on.
-   Show the notes to the owner.
+   Show the notes to the owner. They become the version's `CHANGELOG.md` section, which is what the
+   release page and the app's "What's new" show.
 5. If the release ships anything beyond docs and tests (`git diff --stat <last tag>..HEAD -- .
    ':!docs' ':!tests' ':!.claude' ':!.github' ':!*.md'` lists files - app code, the helper,
    launchers, setup scripts, `pyproject.toml`), offer the owner a deep review: "deep review
@@ -31,18 +36,26 @@ other work. The owner says yes to publishing; `.claude/hooks/guard.py` asks for 
 
 ## Publish
 
-6. `python -m depop_seller release X.Y.Z --notes "<notes>" --dry-run`, then fix every `!` line it
-   reports. It builds both zips and the installer but publishes nothing.
+6. `python -m depop_seller release X.Y.Z --notes "<notes>" --dry-run` (`.venv/bin/python` on the Mac,
+   `.venv\Scripts\python.exe` on Windows), then fix every `!` line it reports. It builds the zips
+   locally but publishes nothing.
 7. With the owner's yes: the same command without `--dry-run`. It commits `Release X.Y.Z` (versions,
-   README buttons, `CHANGELOG.md`), tags, pushes `main` and the tag, and uploads the three files.
-   Every step can be re-run after a failure.
+   README buttons, `CHANGELOG.md`), tags, and pushes `main` and the tag. Every step can be re-run
+   after a failure.
+8. Tell the owner the release is waiting for them: on GitHub, Actions → **release** → the run for
+   `vX.Y.Z` → **Review deployments** → tick `release` → **Approve and deploy**. It appears once the
+   tests have passed on both systems (about 15 minutes). Never approve it for them.
+   Follow the run with `gh run watch <run id> --repo doyoungp-dev/depop-seller` (find the id with
+   `gh run list --workflow release.yml --repo doyoungp-dev/depop-seller --limit 1`).
 
 ## After
 
-8. Check `gh release view vX.Y.Z --repo doyoungp-dev/depop-seller`: `DepopSellerSetup.exe`,
-   `DepopSeller.zip` and `DepopSeller-Mac.zip` must all be there, or a download button breaks.
-9. Check that the README's two buttons show the new version, `CHANGELOG.md` has the new section, and
-   CI is green on the `Release X.Y.Z` commit.
+9. Check `gh release view vX.Y.Z --repo doyoungp-dev/depop-seller`: `DepopSellerSetup.exe`,
+   `DepopSeller.zip` and `DepopSeller-Mac.zip` must all be there, or a download button breaks. If
+   the run failed, read its log, fix the cause through a pull request, and re-run the failed job from
+   the Actions tab (the tag stays where it is unless the fix changes app code - then ask the owner).
+10. Check that the README's two buttons show the new version, `CHANGELOG.md` has the new section,
+    and CI is green on the `Release X.Y.Z` commit.
 
 Never publish a release missing one of its files, never replace a published file without the
 owner's yes, and never force push.

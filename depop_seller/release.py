@@ -1,16 +1,22 @@
-"""Publish a new version in one go - for whoever maintains the app; sellers never use this.
+"""Publish a new version - for whoever maintains the app; sellers never use this. Works the same
+from Windows and from a Mac, because the files people download are built on GitHub.
 
     python -m depop_seller release              # the next patch version (1.0.3 -> 1.0.4)
     python -m depop_seller release 1.1.0        # or name it
-    python -m depop_seller release --dry-run    # every check and the zip, but nothing is published
+    python -m depop_seller release --dry-run    # every check and the zips, but nothing is published
 
-In order: the checkout must be clean and on main; GitHub must be reachable, signed in, public, and
-hold the same history as this checkout; the tests must pass. Then the version is written into the
-three files that carry it and committed, `DepopSeller.zip` is built from the committed files only
-and checked exactly the way the app's updater will check it, `DepopSeller-Mac.zip` holds the same
-files in a "Depop Seller" folder for the Mac download button, the tag and main are pushed, and the
-GitHub release is created with both zips and the Windows installer attached. From then on every copy of the app finds it under
-Settings -> Check for updates.
+Here, in order: the checkout must be clean and on main; GitHub must be reachable, signed in, public,
+and hold the same history as this checkout; the tests must have passed on GitHub (Windows and macOS)
+for exactly this commit. Then the version is written into the files that carry it and CHANGELOG.md
+gets the notes, that is committed as `Release X.Y.Z`, tagged `vX.Y.Z`, and main and the tag are
+pushed.
+
+The tag starts `.github/workflows/release.yml` on GitHub: the tests again on both systems, then on a
+fresh Windows machine `build_for_github` builds `DepopSeller.zip` from the committed files only
+(checked exactly the way the app's updater will check it), `DepopSeller-Mac.zip` (the same files in a
+"Depop Seller" folder, for the Mac download button) and the Windows installer. The release is
+published with all three only after the owner approves it on GitHub (the `release` environment).
+From then on every copy of the app finds it under Settings -> Check for updates.
 
 Every step can be run again after a failure: the commit, the tag and the pushes are only made when
 missing, and a version counts as released only once GitHub has the release.
@@ -26,8 +32,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
-import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -221,10 +225,6 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
         elif subprocess.run([git, "merge-base", "--is-ancestor", "origin/main", "HEAD"], cwd=str(root)).returncode != 0:
             blocker("origin/main has commits this checkout does not - pull them first")
 
-    if installer.find_iscc() is None:
-        blocker("Inno Setup is not installed, so the Windows installer cannot be built - "
-                "get it from https://jrsoftware.org/isdl.php (it can be installed for the current user only)")
-
     current = read_version(root)
     version = (version or next_version(current, released)).lstrip("vV")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -238,14 +238,13 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
     previous = max(released, key=updates.parse_version) if released else None
     say(f"Version {version}" + (f" (last release {previous})" if previous else " (the first release)"))
 
-    say("Running the tests")
-    tests = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=str(root),
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
-    summary = (tests.stdout.strip().splitlines() or ["no output"])[-1]
-    if tests.returncode != 0:
-        blocker("the tests fail:" + chr(10) + tests.stdout[-2000:] + tests.stderr[-500:])
+    say("Checking the tests on GitHub")
+    head = _run(git, "rev-parse", "HEAD", root=root)
+    verdict = tests_on_github(gh, root, head)
+    if verdict != "success":
+        blocker(verdict)
     else:
-        say(f"   {summary}")
+        say("   passed on Windows and macOS for this commit")
 
     notes = (notes or "").strip() or default_notes(root, git, previous)
     if dry_run:
@@ -255,7 +254,7 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
         mac_zip = build_mac_zip(root, tracked, zip_path)
         say(f"Built {mac_zip} - the same files, in a \"{MAC_FOLDER}\" folder")
         setup = None
-        if installer.find_iscc() is not None:
+        if installer.find_iscc() is not None:          # only where Inno Setup is installed; GitHub always builds it
             say("Building the Windows installer")
             try:
                 setup = installer.build(root, zip_path, current, say=say)
@@ -277,16 +276,6 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
         _run(git, "add", "--", *changed, root=root)
         _run(git, "commit", "--quiet", "-m", f"Release {version}", root=root)
 
-    say("Building the zip")
-    tracked = _run(git, "ls-files", "-z", root=root).split(chr(0))
-    zip_path = build_zip(root, tracked, version)
-    mac_zip = build_mac_zip(root, tracked, zip_path)
-    say("Building the Windows installer")
-    try:
-        setup = installer.build(root, zip_path, version, say=say)
-    except installer.BuildError as e:
-        raise ReleaseError(str(e)) from e
-
     say("Tagging and pushing")
     tag = f"v{version}"
     head = _run(git, "rev-parse", "HEAD", root=root)
@@ -298,11 +287,68 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
     _run(git, "push", "--quiet", "origin", "main", root=root)
     _run(git, "push", "--quiet", "origin", tag, root=root)
 
-    say("Publishing the release")
-    with tempfile.TemporaryDirectory() as tmp:
-        notes_file = Path(tmp) / "notes.md"
-        notes_file.write_text(notes + chr(10), encoding="utf-8")
-        url = _run(gh, "release", "create", tag, str(setup), str(zip_path), str(mac_zip), "--repo", updates.REPO, "--verify-tag",
-                   "--title", f"Depop Seller {version}", "--notes-file", str(notes_file), root=root)
-    say(f"Released {version}: {url}")
-    return {"version": version, "zip": str(zip_path), "setup": str(setup), "url": url, "problems": []}
+    url = f"https://github.com/{updates.REPO}/actions/workflows/release.yml"
+    say(f"Pushed {tag}. GitHub now tests it on Windows and macOS and builds the three files;")
+    say(f"the release is published once you approve it there: {url}")
+    return {"version": version, "tag": tag, "actions": url, "problems": []}
+
+
+# ---- on GitHub --------------------------------------------------------------------------------
+
+TESTS_WORKFLOW = "tests.yml"
+
+
+def tests_on_github(gh: str, root: Path, sha: str) -> str:
+    """'success' when the tests workflow passed on GitHub for exactly this commit (it runs on both
+    systems at once), otherwise a sentence saying why not. A release never waits for a local run of
+    the tests: GitHub's clean Windows and Mac machines are the ones that count."""
+    out = _run(gh, "api", f"repos/{updates.REPO}/actions/workflows/{TESTS_WORKFLOW}/runs?head_sha={sha}&per_page=20",
+               "--jq", ".workflow_runs[] | [.status, (.conclusion // \"\")] | join(\" \")", root=root, check=False)
+    runs = [line.split() + [""] for line in out.splitlines() if line.strip()]
+    if any(r[0] == "completed" and r[1] == "success" for r in runs):
+        return "success"
+    if any(r[0] != "completed" for r in runs):
+        return "the tests are still running on GitHub for this commit - wait for them, then run release again"
+    if runs:
+        return "the tests failed on GitHub for this commit - read the log on the Actions tab"
+    return "GitHub has not tested this commit - push it to main first (a pull request, merged)"
+
+
+def changelog_notes(root: Path, version: str) -> str:
+    """The notes this version got in CHANGELOG.md: the same words on the release page and in the app."""
+    text = (root / CHANGELOG).read_text(encoding="utf-8")
+    found = re.search(rf"(?ms)^## {re.escape(version)} [^\n]*\n(.*?)(?=^## |\Z)", text)
+    if not found or not found.group(1).strip():
+        raise ReleaseError(f"{CHANGELOG} has no notes for {version}")
+    return found.group(1).strip()
+
+
+def build_for_github(tag: str, *, root: Path | None = None, say=print) -> dict:
+    """What .github/workflows/release.yml runs on a fresh Windows machine for a pushed tag: build
+    the three files people download, and the notes, into dist/. Refuses a tag that does not match
+    the version in the code or that is not on main - a release only ever comes from main."""
+    root = root or config.PROJECT_ROOT
+    git = _tool("git")
+    version = tag.removeprefix("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ReleaseError(f"{tag!r} is not a release tag like v1.2.0")
+    if read_version(root) != version:
+        raise ReleaseError(f"the code says {read_version(root)}, but the tag is {tag}")
+    if subprocess.run([git, "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=str(root)).returncode != 0:
+        raise ReleaseError(f"{tag} is not on main - releases are made from main")
+    notes = changelog_notes(root, version)
+    tracked = _run(git, "ls-files", "-z", root=root).split(chr(0))
+    say("Building the zips")
+    zip_path = build_zip(root, tracked, version)
+    mac_zip = build_mac_zip(root, tracked, zip_path)
+    say("Building the Windows installer")
+    try:
+        setup = installer.build(root, zip_path, version, say=say)
+    except installer.BuildError as e:
+        raise ReleaseError(str(e)) from e
+    notes_file = root / DIST / "notes.md"
+    notes_file.write_text(notes + chr(10), encoding="utf-8", newline=chr(10))
+    files = [setup, zip_path, mac_zip]
+    say("Built " + ", ".join(f.name for f in files))
+    return {"version": version, "files": [str(f) for f in files], "notes": str(notes_file)}
+
