@@ -8,5 +8,8 @@
 *.heic binary
 *.HEIC binary
 *.db   binary
-# The Mac app's compiled starter (built from installer/mac_launcher.c)
+# The Mac app is committed signed: git must hand back every byte of it exactly as committed, on
+# Windows too, or the signature (Contents/_CodeSignature) no longer matches.
+"Depop Seller.app/**" -text
 "Depop Seller.app/Contents/MacOS/depop-seller" binary
+*.icns binary

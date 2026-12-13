@@ -35,25 +35,14 @@ say "installing depop_seller and its dependencies"
 # ---------------------------------------------------------------- macOS app bundle
 if [ "$(uname)" = "Darwin" ]; then
     APP="Depop Seller.app"
-    chmod +x "$APP/Contents/MacOS/depop-seller" "$APP/Contents/MacOS/depop-seller.sh"
+    # The app is committed signed, icon included: add nothing to it here, or macOS stops
+    # recognising it (and forgets its permission to open the Desktop).
+    chmod +x "$APP/Contents/MacOS/depop-seller"
     xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true   # in case it arrived as a ZIP
     # remember where the project is, so a copy of the app on the Desktop or in /Applications works
     SUPPORT="$HOME/Library/Application Support/Depop Seller"
     mkdir -p "$SUPPORT"
     pwd > "$SUPPORT/project-path"
-    if command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1; then
-        say "building the app icon"
-        ICONSET="$(mktemp -d)/AppIcon.iconset"
-        mkdir -p "$ICONSET"
-        for size in 16 32 64 128 256 512; do
-            sips -z $size $size depop_seller/static/icon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-            sips -z $((size * 2)) $((size * 2)) depop_seller/static/icon.png \
-                 --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
-        done
-        mkdir -p "$APP/Contents/Resources"
-        iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
-        touch "$APP"                      # make Finder notice the new icon
-    fi
 fi
 
 cat <<'DONE'

@@ -413,8 +413,6 @@ def test_release_sets_the_version_everywhere_it_lives(tmp_path: Path):
     assert sorted(release.set_version(tmp_path, "7.8.9")) == sorted(release.VERSION_FILES)
     assert release.read_version(tmp_path) == "7.8.9"
     assert 'version = "7.8.9"' in (tmp_path / "pyproject.toml").read_text()
-    plist = (tmp_path / "Depop Seller.app/Contents/Info.plist").read_text()
-    assert plist.count("<string>7.8.9</string>") == 2                    # short version and build
     readme = (tmp_path / "README.md").read_text(encoding="utf-8")
     for button in ("Windows", "Mac"):                                    # both download buttons show it
         assert f"https://img.shields.io/badge/Download%20for%20{button}-v7.8.9-" in readme
@@ -520,3 +518,30 @@ def test_the_release_workflow_tests_first_and_waits_for_the_owner():
     assert "environment: release" in publish and "contents: write" in publish
     assert "pip" not in publish and "checkout" not in publish and "pytest" not in publish
     assert "--latest" in publish and "concurrency:" not in text
+
+
+def test_an_update_swaps_files_in_rather_than_writing_into_them(tmp_path: Path):
+    """On a Mac the app's window runs from its program file; writing into that file under it makes
+    macOS stop the window. The update puts a new file in its place and keeps it runnable."""
+    import os
+    import stat
+
+    program = tmp_path / "Depop Seller.app" / "Contents" / "MacOS" / "depop-seller"
+    program.parent.mkdir(parents=True)
+    program.write_bytes(b"old")
+    program.chmod(0o755)
+    if os.name == "nt":                     # Windows cannot swap an open file; it writes in place
+        updates.replace_file(program, b"new", tmp_path)
+        assert program.read_bytes() == b"new"
+    else:
+        before = program.stat().st_ino
+        with program.open("rb") as running:                   # the running window keeps the old file
+            updates.replace_file(program, b"new", tmp_path)
+            assert running.read() == b"old"
+        assert program.read_bytes() == b"new" and program.stat().st_ino != before
+        assert stat.S_IMODE(program.stat().st_mode) == 0o755
+
+    script = tmp_path / "Depop Seller.app" / "Contents" / "Resources" / "depop-seller.sh"
+    updates.replace_file(script, b"#!/bin/bash", tmp_path)   # a file the update adds
+    assert script.read_bytes() == b"#!/bin/bash"
+    assert not list(tmp_path.rglob(".*.new"))

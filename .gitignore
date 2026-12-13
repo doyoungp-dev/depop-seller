@@ -27,9 +27,6 @@ dist/
 # Finder's folder settings, written into every folder a Mac opens
 .DS_Store
 
-# macOS app icon built by setup.sh from depop_seller/static/icon.png
-Depop Seller.app/Contents/Resources/
-
 # Previous versions of description_style.md, written by the Style tab
 style_history/
 

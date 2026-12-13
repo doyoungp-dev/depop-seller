@@ -1,16 +1,15 @@
 #!/bin/bash
 # Depop Seller, macOS launcher - and, the first time, the installer.
 #
-# macOS starts the compiled `depop-seller` next to this file (installer/mac_launcher.c), which
-# hands over to this script: an app whose main program is a script makes an Apple silicon Mac
-# ask for Rosetta instead of running it.
+# macOS starts the app's own window, Contents/MacOS/depop-seller (installer/mac_app.m), which runs
+# this script with DEPOP_NATIVE_WINDOW=1 to start the server and then shows the pages itself.
 #
 # Double-click this app in Finder. If the app has not been set up on this Mac yet it sets itself
 # up (about a minute), then opens; after that it just opens. There is no Terminal window at any
 # point, and nothing else to double-click.
 #
 # Normally the bundle sits in the project folder and finds it by walking up out of
-# Depop Seller.app/Contents/MacOS. Copy the app to the Desktop, the Dock or /Applications and it
+# Depop Seller.app/Contents/Resources. Copy the app to the Desktop, the Dock or /Applications and it
 # falls back to the path setup.sh recorded, so it still works from anywhere.
 #
 # Everything runs inside main(), called on the last line: bash reads a script as it goes, and
@@ -112,7 +111,11 @@ main() {
 
     [ -x ".venv/bin/python" ] || fail "Setup has not finished.\n\nThe details are in:\n$LOG"
 
-    DEPOP_QUIET=1 .venv/bin/python -m depop_seller hub &
+    # Started by the app's own window (installer/mac_app.m): that window shows the pages, so the
+    # server opens none. Started any other way (an older app, by hand): it opens one as before.
+    local window=()
+    [ "${DEPOP_NATIVE_WINDOW:-}" = 1 ] && window=(--no-browser)
+    DEPOP_QUIET=1 .venv/bin/python -m depop_seller hub ${window[@]+"${window[@]}"} &
     local pid=$! status
     trap 'kill "$pid" 2>/dev/null' TERM INT     # Cmd+Q in the dock stops the server
     wait "$pid"

@@ -261,8 +261,7 @@ def install(download_url: str, *, root: Path | None = None, progress=lambda phas
     progress("Installing")
     try:
         for target, data in changes.items():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            replace_file(target, data, root)
         progress("Getting it ready")
         after(root, dependencies_changed)
     except Exception as e:
@@ -273,12 +272,28 @@ def install(download_url: str, *, root: Path | None = None, progress=lambda phas
     return {"installed": version, "changed": len(changes), "backup": str(backup)}
 
 
+def replace_file(target: Path, data: bytes, root: Path) -> None:
+    """Put `data` at `target` as a new file, never by writing into the old one: on a Mac the app's
+    window runs from Depop Seller.app/Contents/MacOS/depop-seller, and rewriting a running program's
+    file makes macOS stop it. The old file's permissions carry over - that program must stay
+    runnable; a new file gets what the release zip gives it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode = (target.stat().st_mode & 0o777 if target.is_file()
+            else share._mode_for(PurePosixPath(target.relative_to(root).as_posix())))
+    fresh = target.with_name(f".{target.name}.new")
+    fresh.write_bytes(data)
+    os.chmod(fresh, mode)
+    try:
+        os.replace(fresh, target)
+    except OSError:                       # Windows, when something holds the old file open
+        fresh.unlink(missing_ok=True)
+        target.write_bytes(data)
+
+
 def _put_back(root: Path, backup: Path, added: list[Path]) -> None:
     for copy in backup.rglob("*"):
         if copy.is_file():
-            target = root / copy.relative_to(backup)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(copy, target)
+            replace_file(root / copy.relative_to(backup), copy.read_bytes(), root)
     for target in added:
         target.unlink(missing_ok=True)
 
