@@ -12,14 +12,15 @@ function toBase64(buffer) {                      // runtime messages carry text,
   return btoa(text);
 }
 
-// The Depop button: fetch the item's photos and description from the app for the Depop tab.
+// The Depop, Mercari, Vinted and Poshmark buttons: fetch the item's photos, title and description
+// from the app for the listing tab.
 // The tab itself does not ask the app - Chrome is closing that road for websites (Local Network
 // Access), while this script may reach the app because the helper has permission for it.
 async function sellPhotos(msg) {
   const query = `batch=${encodeURIComponent(msg.batch)}&item=${encodeURIComponent(msg.item)}`;
   const res = await fetch(`${msg.server}/sell/photos?${query}`);
   if (!res.ok) throw new Error(`Depop Seller answered ${res.status} - is it still open?`);
-  const { photos, description } = await res.json();
+  const { photos, description, title } = await res.json();
   const out = [];
   for (const p of photos || []) {
     if (!String(p.url || '').startsWith(msg.server + '/')) throw new Error('a photo address that is not the app');
@@ -27,7 +28,7 @@ async function sellPhotos(msg) {
     if (!img.ok) throw new Error(`photo ${p.name} could not be loaded (${img.status})`);
     out.push({ name: p.name, data: toBase64(await img.arrayBuffer()) });
   }
-  return { ok: true, photos: out, description: description || '' };
+  return { ok: true, photos: out, description: description || '', title: title || '' };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

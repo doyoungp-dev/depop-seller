@@ -158,6 +158,28 @@ def test_the_helper_reads_the_lists_without_buyers_and_matches_the_app_s_version
     assert "fetch(`${server}" not in js and "/sell/photos" not in js and "/sell/item" not in js
     assert "type: 'sell-photos'" in js and "type: 'sell-opened'" in js
     assert "report.sold_since = job.since" in js                           # a shorter sold read says so
+
+
+def test_the_helper_fills_mercari_vinted_and_poshmark_without_posting():
+    root = config.PROJECT_ROOT
+    manifest = json.loads((root / "chrome_extension" / "manifest.json").read_text(encoding="utf-8"))
+    script = next(c for c in manifest["content_scripts"] if c["js"] == ["marketplaces.js"])
+    hosts = {m.split("/")[2] for m in script["matches"]}
+    assert {"www.mercari.com", "www.vinted.com", "poshmark.com"} <= hosts
+    assert all(m.startswith("https://") for m in script["matches"])
+    assert manifest["host_permissions"] == ["http://127.0.0.1:8765/*", "http://localhost:8765/*"]   # no new powers
+    js = (root / "chrome_extension" / "marketplaces.js").read_text(encoding="utf-8")
+    assert "fetch(" not in js and "/sell/" not in js                        # the tab never calls the app
+    assert "type: 'sell-photos'" in js
+    assert ".click()" not in js and "submit" not in js.lower()              # never lists, posts or submits
+    assert "pending.site !== SITE_KEY" in js                                # only takes a job meant for its site
+    depop = (root / "chrome_extension" / "depop.js").read_text(encoding="utf-8")
+    assert "pending.site !== 'depop'" in depop                              # and Depop leaves theirs alone
+    page = (root / "chrome_extension" / "sell_page.js").read_text(encoding="utf-8")
+    assert "const SITES = ['depop', 'mercari', 'vinted', 'poshmark'];" in page
+    sell = (root / "depop_seller" / "static" / "sell.html").read_text(encoding="utf-8")
+    for url in ("https://www.mercari.com/sell/", "https://www.vinted.com/items/new", "https://poshmark.com/create-listing"):
+        assert f"'{url}'" in sell
     assert "since: since || null" in (root / "chrome_extension" / "sell_page.js").read_text(encoding="utf-8")
     bg = (root / "chrome_extension" / "background.js").read_text(encoding="utf-8")
     assert "/shop/import" in bg and "8765" in bg                           # only the app's own address

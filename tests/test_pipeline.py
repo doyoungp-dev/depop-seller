@@ -373,6 +373,17 @@ def test_describe_guards_and_db_migration(batch, tmp_path: Path):
     assert meta["facts"] == "brand X, L, stain on cuff"
     state = server.sell_state("20990101")
     assert state["items"][0]["facts"] == "brand X, L, stain on cuff"
+    # the title (Mercari, Vinted, Poshmark) is an item field too, added the same way on old databases
+    conn = db.connect(tmp_path / "older.db")
+    conn.execute("ALTER TABLE items DROP COLUMN title")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "older.db")
+    assert "title" in {r["name"] for r in conn.execute("PRAGMA table_info(items)")}
+    conn.close()
+    assert server.sell_update("20990101", 1, {"title": "Levi's 501 jeans W30"})["title"] == "Levi's 501 jeans W30"
+    out = server.sell_photos("20990101", 1, "http://127.0.0.1:8765")
+    assert out["title"] == "Levi's 501 jeans W30" and out["description"] == ""
     assert "api_key" not in state and "cost_per_item" not in state          # the Sell page has no API path at all
 
     # the drafting prompt gets the cover plus label/detail close-ups first
@@ -507,6 +518,8 @@ def test_start_describe_end_to_end_with_stub_cli(batch, tmp_path: Path, monkeypa
     item = server.sell_state("20990101")["items"][0]
     assert item["description"].startswith("yourshop") and item["facts"] == "preowned"
     assert item["fields"]["brand"] == "Stub" and item["fields"]["material"] == "Cotton blend"
+    assert item["title"] == "Stub Top"                                  # kept for Mercari, Vinted and Poshmark
+    assert server.sell_photos("20990101", 1, "http://127.0.0.1:8765")["title"] == "Stub Top"
     logs = list((batch.cache / "drafts").glob("item001_*.txt"))
     assert len(logs) == 1 and "credential source 'none'" in logs[0].read_text(encoding="utf-8")
 

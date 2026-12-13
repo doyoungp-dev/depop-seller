@@ -64,6 +64,7 @@
   .side input[type=text] { width: 100%; font-size: 13.5px; }
   .facts { display: flex; flex-direction: column; gap: 8px; }
   .facts button { align-self: flex-start; }
+  .markets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
   .job { font-size: 12.5px; color: var(--muted); min-height: 16px; }
   .job.err { color: var(--danger-text); }
   .over { color: var(--warn-text); font-size: 12.5px; }
@@ -100,6 +101,8 @@
     <b>Depop</b> opens Depop's <i>List an item</i> page in a new tab of this browser, and the helper extension adds the
     item's photos there in the order shown (photo 1 = cover). Nothing is posted: you fill in the rest and press Post
     yourself. If Depop asks you to log in first, the photos are added as soon as the form appears.
+    <b>Mercari</b>, <b>Vinted</b> and <b>Poshmark</b> work the same way and also fill in the <b>title</b>: you add the
+    category, price and the rest there, and list it yourself.
     <b>Drag</b> a photo to change the order (saved to the manifest at once); <b>click</b> one to see it large.
     Tick <b>Listed</b> when you've posted an item - listed items move to the bottom of the page.
     <b>Descriptions:</b> type the facts you'd normally give Claude (brand, size, condition, flaws, measurements) in the
@@ -223,7 +226,7 @@ function render() {
 
 // What a card shows, so a refresh can redraw only the cards that actually changed.
 function snapshot(it) {
-  return JSON.stringify([it.status, it.description, it.facts, it.depop_url, it.draft, it.photos.map(p => p.seq)]);
+  return JSON.stringify([it.status, it.title, it.description, it.facts, it.depop_url, it.draft, it.photos.map(p => p.seq)]);
 }
 
 // While descriptions are being written: redraw changed cards only, and never one being typed in
@@ -279,6 +282,17 @@ function card(it) {
     pollJob(it.id, job, btn);
   };
   side.appendChild(btn);
+  const markets = el('div', 'markets');
+  markets.appendChild(el('span', null, 'Also list on'));
+  for (const [site, name] of MARKETS) {
+    const b = el('button', 'small', name);
+    b.disabled = !hasExtension();
+    b.title = hasExtension() ? `Open ${name}'s listing form with this item's photos, title and description`
+                             : 'Install the helper extension first (see the box at the top)';
+    b.onclick = () => openViaExtension(it, job, site);
+    markets.appendChild(b);
+  }
+  side.appendChild(markets);
   side.appendChild(job);
   if (it.job && it.job.running) { btn.disabled = true; pollJob(it.id, job, btn); }
   else if (it.job && it.job.phase && it.job.phase !== 'idle') { job.textContent = it.job.error ? 'Failed: ' + it.job.error : it.job.phase; if (it.job.error) job.className = 'job err'; }
@@ -299,7 +313,12 @@ function card(it) {
   factsRow.append(facts, draftBtn);
   side.appendChild(factsRow);
 
-  const desc = el('textarea'); desc.placeholder = 'Description - pasted into Depop together with the photos'; desc.value = it.description || '';
+  const title = el('input'); title.type = 'text'; title.value = it.title || '';
+  title.placeholder = 'Title - for Mercari, Vinted and Poshmark (Depop has none)';
+  title.onchange = async () => { await post(`/sell/item?item=${it.id}`, { title: title.value }); };
+  side.appendChild(title);
+
+  const desc = el('textarea'); desc.placeholder = 'Description - pasted into the listing together with the photos'; desc.value = it.description || '';
   desc.rows = Math.min(14, Math.max(4, (it.description || '').split('\n').length + 1));
   const chars = el('div', 'chars');
   const showChars = () => { chars.textContent = `${desc.value.length} / 1000`; chars.className = desc.value.length > 1000 ? 'chars over' : 'chars'; };
@@ -452,21 +471,38 @@ document.addEventListener('keydown', (e) => {
 
 function hasExtension() { return !!document.documentElement.dataset.depopSellerExt; }
 
-function openViaExtension(it, job) {
+// The other marketplaces the helper fills (chrome_extension/marketplaces.js): photos, title, description.
+const MARKETS = [['mercari', 'Mercari'], ['vinted', 'Vinted'], ['poshmark', 'Poshmark']];
+const LISTING_URLS = {
+  depop: 'https://www.depop.com/products/create/',
+  mercari: 'https://www.mercari.com/sell/',
+  vinted: 'https://www.vinted.com/items/new',
+  poshmark: 'https://poshmark.com/create-listing',
+};
+
+function openViaExtension(it, job, site = 'depop') {
+  const name = site === 'depop' ? 'Depop' : MARKETS.find(m => m[0] === site)[1];
   job.className = 'job'; job.textContent = 'Handing over to the helper extension…';
   const onStored = (event) => {
     if (event.source !== window || !event.data || event.data.type !== 'depop-seller:stored' || event.data.item !== it.id) return;
+    if (event.data.site && event.data.site !== site) return;   // the answer to another button of this item
     window.removeEventListener('message', onStored);
-    window.open('https://www.depop.com/products/create/', '_blank');
-    job.textContent = `Depop opened in a new tab - the photos are added there once the form shows (item ${it.id}).`;
+    if (!event.data.site && site !== 'depop') {    // an older helper that only knows Depop
+      job.className = 'job err';
+      job.textContent = `The helper is out of date and can only fill Depop - open chrome://extensions, press reload on "Depop Seller", then Reload here.`;
+      return;
+    }
+    window.open(LISTING_URLS[site], '_blank');
+    job.textContent = `${name} opened in a new tab - the photos are added there once the form shows (item ${it.id}).`;
+    if (site !== 'depop') return;
     const pill = document.querySelector(`#item-${it.id} .pill`);
     if (pill && pill.textContent === 'not listed') { pill.textContent = 'opened'; pill.className = 'pill opened'; }
   };
   window.addEventListener('message', onStored);
-  window.postMessage({ type: 'depop-seller:open', batch: B, item: it.id, server: location.origin }, '*');
+  window.postMessage({ type: 'depop-seller:open', batch: B, item: it.id, server: location.origin, site }, '*');
 }
 
-const HELPER_VERSION = '1.5';   // bump together with chrome_extension/manifest.json
+const HELPER_VERSION = '1.6';   // bump together with chrome_extension/manifest.json
 
 function showHelp() {
   const ext = hasExtension();
