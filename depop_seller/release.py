@@ -226,11 +226,18 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
             blocker("origin/main has commits this checkout does not - pull them first")
 
     current = read_version(root)
-    version = (version or next_version(current, released)).lstrip("vV")
+    head = _run(git, "rev-parse", "HEAD", root=root)
+    # A version whose tag was pushed but never published (its build failed on GitHub, or the owner
+    # turned it down) is spent: a tag never moves, so the next release takes the next number.
+    spent = {t for t in _run(git, "tag", "--list", "v*", root=root, check=False).split()
+             if t not in released and _run(git, "rev-parse", f"{t}^{{commit}}", root=root, check=False) != head}
+    version = (version or next_version(current, released | spent)).lstrip("vV")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ReleaseError(f"{version!r} is not a version like 1.2.0")
     if f"v{version}" in released:
         blocker(f"v{version} has already been released")
+    elif f"v{version}" in spent:
+        blocker(f"the tag v{version} is already on an earlier commit (that release was never published) - release the next version instead")
     elif released and updates.parse_version(version) <= max(updates.parse_version(t) for t in released):
         blocker(f"{version} is not newer than the last release")
     if updates.parse_version(version) < updates.parse_version(current):
@@ -239,7 +246,6 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
     say(f"Version {version}" + (f" (last release {previous})" if previous else " (the first release)"))
 
     say("Checking the tests on GitHub")
-    head = _run(git, "rev-parse", "HEAD", root=root)
     verdict = tests_on_github(gh, root, head)
     if verdict != "success":
         blocker(verdict)

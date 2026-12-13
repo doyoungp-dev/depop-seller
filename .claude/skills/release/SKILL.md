@@ -51,9 +51,14 @@ fresh Windows machine and publishes them once approved.
 ## After
 
 9. Check `gh release view vX.Y.Z --repo doyoungp-dev/depop-seller`: `DepopSellerSetup.exe`,
-   `DepopSeller.zip` and `DepopSeller-Mac.zip` must all be there, or a download button breaks. If
-   the run failed, read its log, fix the cause through a pull request, and re-run the failed job from
-   the Actions tab (the tag stays where it is unless the fix changes app code - then ask the owner).
+   `DepopSeller.zip` and `DepopSeller-Mac.zip` must all be there, or a download button breaks, and
+   it must not be a draft (`gh release list` shows drafts; delete a stray one only with the owner's yes).
+   If the run failed, read its log. **Re-running the failed job** from the Actions tab only helps a
+   one-off failure (a network or download hiccup): a re-run always uses the tagged commit's code and
+   workflow. Anything that needs a fix goes through a pull request, and then a new `release`: tags
+   never move, so it takes the next number by itself (`vX.Y.Z` stays as an unpublished tag, and its
+   `CHANGELOG.md` section should be folded into the new one). The same applies when the owner turns a
+   release down.
 10. Check that the README's two buttons show the new version, `CHANGELOG.md` has the new section,
     and CI is green on the `Release X.Y.Z` commit.
 
