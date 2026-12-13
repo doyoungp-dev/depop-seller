@@ -8,28 +8,33 @@ const SITES = {
     name: 'Mercari',
     hosts: ['www.mercari.com', 'mercari.com'],
     isForm: (path) => path.startsWith('/sell'),
-    title: ['input[data-testid="Title" i]', 'input[name="name"]', 'input[name*="title" i]', 'input[id*="title" i]',
-            'input[placeholder*="title" i]', 'input[aria-label*="title" i]'],
+    photos: 'input[type=file][data-testid="SellPhotoInput"]',
+    title: ['input[data-testid="Title"]', 'input#sellName', 'input[name*="title" i]', 'input[placeholder*="title" i]'],
+    description: ['textarea[data-testid="Description"]', 'textarea#sellDescription'],
   },
   vinted: {
     name: 'Vinted',
     hosts: ['www.vinted.com', 'vinted.com'],
     isForm: (path) => path.startsWith('/items/new'),
-    title: ['input[data-testid="title--input" i]', 'input#title', 'input[name="title"]', 'input[id*="title" i]',
-            'input[placeholder*="title" i]', 'input[aria-label*="title" i]'],
+    photos: 'input[type=file][data-testid="add-photos-input"]',
+    title: ['input[data-testid="title--input"]', 'input#title', 'input[name="title"]', 'input[placeholder*="title" i]'],
+    description: ['textarea[data-testid="description--input"]', 'textarea#description'],
   },
   poshmark: {
     name: 'Poshmark',
     hosts: ['poshmark.com', 'www.poshmark.com'],
     isForm: (path) => path.startsWith('/create-listing'),
-    title: ['input[data-vv-name="title"]', 'input[name="title"]', 'input[id*="title" i]',
-            'input[placeholder*="title" i]', 'input[aria-label*="title" i]'],
+    photos: 'input[type=file]#img-file-input',
+    title: ['input[data-vv-name="title"]', 'input[name="title"]', 'input[placeholder*="title" i]'],
+    description: ['textarea[data-vv-name="description"]'],
+    note: ' Poshmark asks for the cover photo first: pick it and press Apply.',
   },
 };
 
-const DESCRIPTION = ['textarea[data-testid*="description" i]', 'textarea[data-vv-name="description"]',
-                     'textarea[name*="description" i]', 'textarea[id*="description" i]',
-                     'textarea[placeholder*="describe" i]', 'textarea[aria-label*="description" i]', 'textarea'];
+// Each site's own boxes come first (as seen on 2026-12-13); these are the fallbacks if a site
+// renames them. Hidden boxes (a captcha's textarea, say) are never filled.
+const DESCRIPTION = ['textarea[data-testid*="description" i]', 'textarea[name*="description" i]',
+                     'textarea[id*="description" i]', 'textarea[placeholder*="describe" i]', 'textarea'];
 const PHOTO_INPUT = 'input[type=file]';
 
 const SITE_KEY = Object.keys(SITES).find((k) => SITES[k].hosts.includes(location.hostname));
@@ -96,7 +101,7 @@ async function setText(selectors, text, ms) {
 }
 
 function photoInput() {
-  return Array.from(document.querySelectorAll(PHOTO_INPUT))
+  return document.querySelector(SITE.photos) || Array.from(document.querySelectorAll(PHOTO_INPUT))
     .find((i) => !i.accept || /image|jpe?g/i.test(i.accept)) || null;
 }
 
@@ -160,12 +165,12 @@ async function fill(job) {
     } else missed.push('title (the item has none yet)');
     if (description && description.trim()) {
       banner('pasting the description…');
-      if (!(await setText(DESCRIPTION, description, 6000))) missed.push('description');
+      if (!(await setText([...SITE.description, ...DESCRIPTION], description, 6000))) missed.push('description');
     } else missed.push('description (the item has none yet)');
     if (missed.length) {
-      banner(`${photos.length} photos added for item ${job.item}, but not the ${missed.join(' or the ')} - copy it from the Sell page. Check everything and list it when you're ready.`, true);
+      banner(`${photos.length} photos added for item ${job.item}, but not the ${missed.join(' or the ')} - copy it from the Sell page.${SITE.note || ''} Check everything and list it when you're ready.`, true);
     } else {
-      banner(`${photos.length} photos, the title and the description added for item ${job.item}. Check everything, fill in the rest, and list it when you're ready.`);
+      banner(`${photos.length} photos, the title and the description added for item ${job.item}.${SITE.note || ''} Check everything, fill in the rest, and list it when you're ready.`);
     }
   } catch (e) {
     banner('failed: ' + e.message, true);
