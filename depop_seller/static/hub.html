@@ -255,9 +255,9 @@ function batchCard(b) {
   open.onclick = () => post('/batches/open', { name: b.name });
   const del = el('button', 'danger', 'Delete batch');
   del.onclick = () => askToDelete(b);
-  // a folder the system keeps the app out of: nothing can be added, and Delete waits until the app
+  // a folder the system keeps the app out of: nothing can be added or renamed, and Delete waits until the app
   // can see what is in it again (the dialog could not say what would go)
-  if (b.unreadable) more.append(rename, open); else more.append(fromFolder, rename, open, del);
+  if (b.unreadable) more.append(open); else more.append(fromFolder, rename, open, del);
   tools.append(main, more);
   card.appendChild(tools);
 
