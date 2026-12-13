@@ -1,13 +1,14 @@
 # Publishes a release when a version tag (vX.Y.Z) is pushed - which `python -m depop_seller release`
 # does, from Windows or from a Mac. Nothing is built on anyone's own computer: GitHub's machines test
 # the tagged commit on Windows and macOS, then a fresh Windows machine builds the three files people
-# download (DepopSeller.zip for the updater, DepopSeller-Mac.zip and the Windows installer) and
-# publishes them together, so both download buttons always carry the same version.
+# download (DepopSeller.zip for the updater, DepopSeller-Mac.zip and the Windows installer) and they
+# are published together, so both download buttons always carry the same version.
 #
-# The owner approves every release: the publishing job runs in the `release` environment, which
-# waits for the owner's click on GitHub and only accepts v* tags. No secrets: the job publishes with
-# the token GitHub gives every run, limited here to this repository's releases. Pull requests and
-# forks cannot start it.
+# Two jobs, on purpose. `build` runs everything downloaded (pip, the tests, Chocolatey, the installer
+# build) with a read-only token. `publish` runs nothing downloaded: it only takes the built files
+# and creates the release, with write access - and only after the owner approves it in the `release`
+# environment, which accepts nothing but v* tags. It needs no secret. Pull requests and forks cannot start it.
+# No concurrency group: a run waiting for approval would hold back, or cancel, the next one.
 
 name: release
 
@@ -18,38 +19,29 @@ on:
 permissions:
   contents: read
 
-concurrency:                  # one release at a time; never cancel one half-way
-  group: release
-  cancel-in-progress: false
-
 jobs:
   tests:
     uses: ./.github/workflows/tests.yml
 
-  publish:
-    name: build and publish
+  build:
     needs: tests
     runs-on: windows-latest
-    environment: release      # waits for the owner's approval
-    permissions:
-      contents: write         # to create the release and upload its files
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0      # the whole history, so the job can check the tag is on main
+          fetch-depth: 0              # the whole history, so the build can check the tag is on main
+          persist-credentials: false  # nothing later in this job may reuse the token
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"    # the Python the Windows installer bundles
-          cache: pip
 
       - name: Install the app and the test tools
         run: python -m pip install -e ".[dev]"
 
       # The installer bundles exactly the library versions installed here, so they are tested here,
-      # on this machine, right before building - not only in the earlier jobs, which may have run
-      # with other versions hours before the release was approved.
+      # right before building - not only in the earlier jobs, which may have used other versions.
       - name: Run the tests on the libraries the installer will bundle
         run: python -m pytest -q -p no:cacheprovider
 
@@ -61,16 +53,39 @@ jobs:
 
       - name: Build the three files
         env:
-          TAG: ${{ github.ref_name }}     # through the environment, never pasted into the script
+          TAG: ${{ github.ref_name }}       # through the environment, never pasted into the script
+          GH_TOKEN: ${{ github.token }}     # read-only: to check no newer version is published already
         run: python -m depop_seller release --build-tag "$env:TAG"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/DepopSellerSetup.exe
+            dist/DepopSeller.zip
+            dist/DepopSeller-Mac.zip
+            dist/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release      # waits for the owner's approval
+    permissions:
+      contents: write         # to create the release and upload its files
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+
       - name: Publish the release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          $version = $env:TAG.TrimStart("v")
-          gh release create $env:TAG dist/DepopSellerSetup.exe dist/DepopSeller.zip dist/DepopSeller-Mac.zip `
-            --repo "$env:GITHUB_REPOSITORY" --verify-tag `
-            --title "Depop Seller $version" --notes-file dist/notes.md
+          gh release create "$TAG" dist/DepopSellerSetup.exe dist/DepopSeller.zip dist/DepopSeller-Mac.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Depop Seller ${TAG#v}" --notes-file dist/notes.md

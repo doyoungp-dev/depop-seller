@@ -44,7 +44,9 @@ fresh Windows machine and publishes them once approved.
    after a failure.
 8. Tell the owner the release is waiting for them: on GitHub, Actions → **release** → the run for
    `vX.Y.Z` → **Review deployments** → tick `release` → **Approve and deploy**. It appears once the
-   tests have passed on both systems (about 15 minutes). Never approve it for them.
+   tests have passed and the files are built (about 20 minutes). Never approve it for them. A release
+   the owner does not want is turned down with **Reject**, never left waiting: a waiting run stays
+   open for 30 days and confuses what is current.
    Follow the run with `gh run watch <run id> --repo doyoungp-dev/depop-seller` (find the id with
    `gh run list --workflow release.yml --repo doyoungp-dev/depop-seller --limit 1`).
 

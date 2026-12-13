@@ -246,7 +246,11 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
     say(f"Version {version}" + (f" (last release {previous})" if previous else " (the first release)"))
 
     say("Checking the tests on GitHub")
-    verdict = tests_on_github(gh, root, head)
+    tested = head
+    pushed = subprocess.run([git, "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=str(root)).returncode == 0
+    if not pushed and _run(git, "log", "-1", "--format=%s", root=root, check=False) == f"Release {version}":
+        tested = _run(git, "rev-parse", "HEAD^", root=root)   # an earlier run made this commit but could not push it
+    verdict = tests_on_github(gh, root, tested)
     if verdict != "success":
         blocker(verdict)
     else:
@@ -290,12 +294,16 @@ def release(version: str | None = None, *, notes: str | None = None, dry_run: bo
         _run(git, "tag", "-a", tag, "-m", f"Depop Seller {version}", root=root)
     elif tagged != head:
         raise ReleaseError(f"the tag {tag} already exists on another commit")
+    on_github = bool(_run(git, "ls-remote", "--tags", "origin", f"refs/tags/{tag}", root=root, check=False))
     _run(git, "push", "--quiet", "origin", "main", root=root)
     _run(git, "push", "--quiet", "origin", tag, root=root)
 
     url = f"https://github.com/{updates.REPO}/actions/workflows/release.yml"
-    say(f"Pushed {tag}. GitHub now tests it on Windows and macOS and builds the three files;")
-    say(f"the release is published once you approve it there: {url}")
+    if on_github:                       # pushing it again starts nothing
+        say(f"{tag} was already on GitHub, so no new run started. Open its run and re-run the failed jobs: {url}")
+    else:
+        say(f"Pushed {tag}. GitHub now tests it on Windows and macOS and builds the three files;")
+        say(f"the release is published once you approve it there: {url}")
     return {"version": version, "tag": tag, "actions": url, "problems": []}
 
 
@@ -342,6 +350,9 @@ def build_for_github(tag: str, *, root: Path | None = None, say=print) -> dict:
         raise ReleaseError(f"the code says {read_version(root)}, but the tag is {tag}")
     if subprocess.run([git, "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=str(root)).returncode != 0:
         raise ReleaseError(f"{tag} is not on main - releases are made from main")
+    latest = _run(_tool("gh"), "api", f"repos/{updates.REPO}/releases/latest", "--jq", ".tag_name", root=root, check=False)
+    if latest.startswith("v") and updates.parse_version(latest) >= updates.parse_version(version):
+        raise ReleaseError(f"{latest} is published already - {tag} would replace a newer or equal version as the latest")
     notes = changelog_notes(root, version)
     tracked = _run(git, "ls-files", "-z", root=root).split(chr(0))
     say("Building the zips")

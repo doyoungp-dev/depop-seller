@@ -513,3 +513,10 @@ def test_the_release_workflow_tests_first_and_waits_for_the_owner():
         assert f"dist/{asset}" in text                                     # never a release missing a file
     tests = (config.PROJECT_ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "workflow_call:" in tests
+    # the job that runs downloaded code (pip, the tests, Chocolatey) can write nothing; the one that
+    # can write runs nothing downloaded and waits for the owner
+    build, publish = text.split(chr(10) + "  build:")[1].split(chr(10) + "  publish:")
+    assert "persist-credentials: false" in build and "contents: write" not in build and "environment:" not in build
+    assert "environment: release" in publish and "contents: write" in publish
+    assert "pip" not in publish and "checkout" not in publish and "pytest" not in publish
+    assert "--latest" in publish and "concurrency" not in text
