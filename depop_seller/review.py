@@ -128,10 +128,12 @@ class ReviewServer:
             m = meta.get(item_id, {})
             out.append({
                 "id": item_id,
-                "photos": [{"seq": r.seq, "stem": r.stem, "file": r.raw_file, "view": r.view} for r in group],
+                "photos": [{"seq": r.seq, "stem": r.stem, "file": r.raw_file, "view": r.view, "rotate": r.rotate}
+                           for r in group],
                 "status": m.get("status") or "sorted",
                 "description": m.get("description") or "",
                 "title": m.get("title") or "",
+                "listed_on": [x for x in (m.get("listed_on") or "").split(",") if x],
                 "depop_url": m.get("depop_url") or "",
                 "facts": m.get("facts") or "",
                 "fields": {k: m.get(k) or "" for k in ("brand", "size", "material", "color", "condition", "category", "measurements")},
@@ -326,7 +328,7 @@ class ReviewServer:
         for r in group[:MAX_PHOTOS_PER_ITEM]:
             s.large_image(r.stem)  # convert now so the extension's fetches are instant
             photos.append({"name": f"{item_id}_{r.photo_no}.jpg",
-                           "url": f"{base_url}/large/{r.stem}.jpg?batch={s.paths.batch}"})
+                           "url": f"{base_url}/large/{r.stem}.jpg?batch={s.paths.batch}&r={r.rotate}"})
         conn = db.connect()
         try:
             db.sync_from_manifest(conn, s.paths.batch, s.rows)
@@ -341,6 +343,11 @@ class ReviewServer:
         fields = {k: body[k] for k in ("status", "description", "depop_url", "facts", "title") if k in body}
         if "status" in fields and fields["status"] not in ("sorted", "opened", "listed"):
             raise ValueError("status must be sorted, opened or listed")
+        if "listed_on" in body:                  # the "Listed on" boxes: which sites it is up on
+            sites = [str(x) for x in body["listed_on"] or []]
+            if any(x not in db.LISTING_SITES for x in sites):
+                raise ValueError(f"listed_on must be among {', '.join(db.LISTING_SITES)}")
+            fields["listed_on"] = ",".join(x for x in db.LISTING_SITES if x in sites)
         conn = db.connect()
         try:
             db.sync_from_manifest(conn, s.paths.batch, s.rows)

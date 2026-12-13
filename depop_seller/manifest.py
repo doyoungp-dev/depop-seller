@@ -2,7 +2,8 @@
 
 Editable columns: item_id (which item the photo belongs to), photo_no (its position in the
 item; 1 is Depop's cover photo), skip (1 = spare, not used), deleted (1 = not for sale at all;
-implies skip), view. raw_image/ is never touched by any of this. The review UI edits these; by
+implies skip), view, rotate (0, 90, 180 or 270: degrees clockwise to turn the photo upright, on top
+of what its own orientation tag says; applied to every copy the app makes, never to the photo). raw_image/ is never touched by any of this. The review UI edits these; by
 hand, give a photo the number of the item it belongs to (any unused number starts a new
 item) and run `sort` again - ids are renumbered densely in order of first appearance and
 photo_no is renumbered within each item, so gaps and duplicates never matter.
@@ -19,9 +20,10 @@ from .config import VIEWS
 COLUMNS = [
     "seq", "raw_file", "taken_at", "gap_s",
     "item_id", "photo_no", "skip", "deleted",
-    "view", "confidence", "note",
+    "view", "confidence", "note", "rotate",
 ]
-EDITABLE = ("item_id", "photo_no", "skip", "deleted", "view")
+EDITABLE = ("item_id", "photo_no", "skip", "deleted", "view", "rotate")
+ROTATIONS = (0, 90, 180, 270)
 UNUSED = 0  # item_id of skipped photos
 
 
@@ -38,6 +40,7 @@ class Row:
     view: str = "other"
     confidence: str = ""
     note: str = ""
+    rotate: int = 0            # degrees clockwise, one of ROTATIONS
 
     @property
     def stem(self) -> str:
@@ -58,6 +61,13 @@ def _to_int(value: str | None) -> int:
         return int(round(float(value or 0)))
     except ValueError:
         return 0
+
+
+def _rotation(value: str | None, line: int) -> int:
+    deg = _to_int(value) % 360
+    if deg not in ROTATIONS:
+        raise ValueError(f"line {line}: rotate must be 0, 90, 180 or 270, got {value!r}")
+    return deg
 
 
 def normalize(rows: list[Row]) -> list[Row]:
@@ -114,6 +124,7 @@ def read_manifest(path: Path) -> list[Row]:
                 view=view,
                 confidence=(rec.get("confidence") or "").strip(),
                 note=(rec.get("note") or "").strip(),
+                rotate=_rotation(rec.get("rotate"), line),
             ))
     if not rows:
         raise ValueError(f"{path.name}: no rows")
@@ -139,6 +150,7 @@ def write_manifest(path: Path, rows: list[Row]) -> None:
                 "view": r.view,
                 "confidence": r.confidence,
                 "note": r.note,
+                "rotate": r.rotate or "",
             })
 
 

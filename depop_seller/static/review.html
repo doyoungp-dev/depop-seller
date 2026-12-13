@@ -116,7 +116,6 @@
     <button id="btn-arrange" title="Order every item's photos front, back, side, label, detail, flaw">Auto-arrange all</button>
     <button id="btn-trim" title="For every item over the photo limit: move burst duplicates and the lowest-priority views to Unused">Trim all to 8</button>
     <button id="btn-reload">Reload</button>
-    <button id="btn-save" class="primary">Save</button>
     <button id="btn-apply" class="success">Approve &amp; write sort_image</button>
     <span id="status"></span>
   </div>
@@ -144,10 +143,10 @@
     <b>Delete</b> when you don't want it at all. <b>Delete item</b> on a card removes the whole item.
     The <b>&#x2715;</b> on a photo deletes just that photo; deleted photos are listed at the very bottom with <b>&#x21A9;</b> to bring one back; the original files are never touched.
     <span id="white-help" hidden>Tick the box on photos and press <b>White Background</b> to cut the clothes out onto plain white (originals are kept; <b>Restore original</b> undoes it).</span>
-    <b>Click a photo</b> to see it large (arrow keys step through the item, Esc closes).
+    <b>Click a photo</b> to see it large (arrow keys step through the item, Esc closes); <b>Rotate left / right</b> there turns a photo that is not upright.
     Use <b>Merge into #</b> on a card to move all of its photos to another item, and the dropdown under a photo to fix its view.
     Red outline = the model was unsure this photo belongs to its item; amber = fairly sure; orange time gap = 2+ minutes since the previous shot.
-    <b>Save</b> writes manifest.csv; <b>Approve</b> saves and then renames everything into sort_image/.
+    Every change saves itself to manifest.csv straight away; <b>Approve</b> then copies everything into sort_image/.
   </div>
   <div id="items"></div>
   </div>
@@ -167,6 +166,8 @@
   <button class="nav next" title="Next (&rarr;)">&#x203A;</button>
   <div class="lb-cap">
     <span id="lb-text"></span>
+    <button id="lb-rot-left" class="small" title="Turn this photo a quarter to the left">&#x21BA; Rotate left</button>
+    <button id="lb-rot-right" class="small" title="Turn this photo a quarter to the right">&#x21BB; Rotate right</button>
     <button id="lb-unused" class="small">Move to Unused</button>
     <button id="lb-delete" class="small">Delete photo</button>
   </div>
@@ -188,13 +189,16 @@ const VIEW_ORDER = ['front', 'back', 'side', 'label', 'detail', 'flaw', 'other']
 let S = null;          // state from the server: {batch, items:[{id, photos:[...]}], unused:[...], ...}
 let B = null;          // current batch name
 let INFO = null;       // /batches response
-let dirty = false;
+let dirty = false;     // changes not saved yet: every change saves itself a moment later
+let edits = 0;         // counts changes, so a save that finishes after a newer change does not mark it saved
+let saveTimer = null, saving = null;
 let dragSeq = null;
 const SEL = new Set();   // stems of the ticked photos (kept outside the DOM: cards are redrawn)
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const wq = (p) => (p.white ? '&w=' + p.white : '');   // a new cut-out must not show the cached picture
+// a new cut-out or a turned photo must not show the cached picture
+const wq = (p) => (p.white ? '&w=' + p.white : '') + (p.rotate ? '&r=' + p.rotate : '');
 const q = (path) => path + (path.includes('?') ? '&' : '?') + 'batch=' + encodeURIComponent(B);
 
 
@@ -231,7 +235,7 @@ async function loadBatches() {
 }
 
 $('batch-select').onchange = async () => {
-  if (dirty && !confirm('Discard unsaved changes?')) { $('batch-select').value = B; return; }
+  if (dirty && !(await save())) { $('batch-select').value = B; return; }
   B = $('batch-select').value;
   SEL.clear();
   history.replaceState(null, '', '?batch=' + encodeURIComponent(B));
@@ -366,7 +370,16 @@ function renumber() {
   S.deleted.sort((a, b) => a.seq - b.seq);
 }
 
-function changed() { dirty = true; renumber(); render(); }
+function changed() { renumber(); render(); edited(); }
+
+// Every change - order, moves, deletions, views, rotations - is saved on its own, half a second
+// after the last one, so there is no Save button to forget.
+function edited() {
+  dirty = true; edits++;
+  document.title = '* Depop Seller – Review ' + S.batch;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 500);
+}
 
 // index is the position in targetList *without* the dragged photo.
 function movePhoto(seq, targetList, index) {
@@ -452,7 +465,6 @@ function render() {
   $('summary').textContent = `${S.items.length} items, ${kept} photos, ${S.unused.length} unused, ${S.deleted.length} deleted`
     + (sizes.length ? `, ${Math.min(...sizes)}-${Math.max(...sizes)} photos per item` : '')
     + (over ? `, ${over} over the ${S.max_photos}-photo limit` : '');
-  $('btn-save').disabled = !dirty;
   updateSelbar();
   document.title = (dirty ? '* ' : '') + 'Depop Seller – Review ' + S.batch;
 }
@@ -547,7 +559,7 @@ function tile(p, isCover) {
   t.appendChild(cap);
   const sel = el('select');
   S.views.forEach(v => { const o = el('option', null, v); o.value = v; if (v === p.view) o.selected = true; sel.appendChild(o); });
-  sel.onchange = () => { p.view = sel.value; dirty = true; $('btn-save').disabled = false; document.title = '* Depop Seller – Review ' + S.batch; };
+  sel.onchange = () => { p.view = sel.value; edited(); };
   t.appendChild(sel);
   if (p.note) t.appendChild(el('div', 'note', p.note));
 
@@ -650,6 +662,8 @@ $('lightbox').querySelector('.close').onclick = closeLightbox;
 $('lightbox').querySelector('.prev').onclick = () => stepLightbox(-1);
 $('lightbox').querySelector('.next').onclick = () => stepLightbox(1);
 $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) closeLightbox(); });
+$('lb-rot-left').onclick = () => rotateShown(-90);
+$('lb-rot-right').onclick = () => rotateShown(90);
 $('lb-delete').onclick = () => { const p = LB; const list = lightboxList(); const nxt = list.length > 1 ? list[(list.indexOf(p) + 1) % list.length] : null; movePhoto(p.seq, S.deleted, 10**9); if (nxt && nxt !== p) openLightbox(nxt); else closeLightbox(); };
 $('lb-unused').onclick = () => { const p = LB; const list = lightboxList(); const nxt = list.length > 1 ? list[(list.indexOf(p) + 1) % list.length] : null; movePhoto(p.seq, S.unused, 10**9); if (nxt && nxt !== p) openLightbox(nxt); else closeLightbox(); };
 document.addEventListener('keydown', (e) => {
@@ -748,19 +762,46 @@ async function resumeWhite() {
 function setStatus(text, isError) { const s = $('status'); s.textContent = text; s.className = isError ? 'err' : ''; }
 
 async function save() {
+  clearTimeout(saveTimer);
+  while (saving) await saving;              // one save at a time, in order
+  if (!dirty) return true;
+  const n = edits;
   const payload = {
     items: S.items.map(i => i.photos.map(p => p.seq)),
     unused: S.unused.map(p => p.seq),
     deleted: S.deleted.map(p => p.seq),
     views: Object.fromEntries(allPhotos().map(p => [p.seq, p.view])),
+    rotations: Object.fromEntries(allPhotos().map(p => [p.seq, p.rotate || 0])),
   };
-  const res = await fetch(q('/save'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-  if (!res.ok) { setStatus('Save failed: ' + await res.text(), true); return false; }
-  S = await res.json();
-  dirty = false;
-  render();
-  setStatus('Saved ' + new Date().toLocaleTimeString());
-  return true;
+  setStatus('Saving…');
+  saving = (async () => {
+    try {
+      const res = await fetch(q('/save'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (!res.ok) { setStatus('Not saved: ' + await res.text(), true); return false; }
+      if (edits === n) {                    // nothing changed meanwhile (else the next save is on its way)
+        dirty = false;
+        document.title = 'Depop Seller – Review ' + S.batch;
+        setStatus('Saved ' + new Date().toLocaleTimeString());
+      }
+      return true;
+    } catch (e) {
+      setStatus('Not saved - is Depop Seller still open? ' + e.message, true);
+      return false;
+    }
+  })();
+  const ok = await saving;
+  saving = null;
+  return ok;
+}
+
+// Turn the photo in the large view a quarter. It is saved at once, so the turned picture the
+// server makes next is the one shown; the original file is never changed.
+async function rotateShown(quarter) {
+  if (!LB) return;
+  const p = LB;
+  p.rotate = ((p.rotate || 0) + quarter + 360) % 360;
+  dirty = true; edits++;
+  if (await save()) { render(); if (LB === p) openLightbox(p); }
 }
 
 async function apply() {
@@ -788,9 +829,8 @@ async function poll() {
   }
 }
 
-$('btn-save').onclick = save;
 $('btn-apply').onclick = apply;
-$('btn-reload').onclick = () => { if (!dirty || confirm('Discard unsaved changes?')) load(); };
+$('btn-reload').onclick = async () => { if (!dirty || await save()) load(); };
 $('btn-arrange').onclick = () => {
   if (!confirm('Auto-arrange ALL items? This re-sorts the photos of every item by view (front, back, side, label, detail, flaw) and overrides any order you arranged by hand.')) return;
   S.items.forEach(arrange); changed();
