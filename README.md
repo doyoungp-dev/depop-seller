@@ -158,8 +158,9 @@ already are), so updates never touch them. Details: [`docs/architecture.md`](doc
 Depop Seller was developed through an agentic workflow with Claude Code. I own the architecture, the
 product decisions, and the rules the agent works within, documented in [`CLAUDE.md`](CLAUDE.md): the
 invariants that must never break, the failures that taught them, and the safety constraints every
-change has to respect. Every change is reviewed by me and tested automatically on Windows and macOS,
-and releases go through a guarded, one-command process. The AI's own output is measured rather than
+change has to respect. Every change must pass the tests on Windows and macOS before it merges, changes to the project's
+safety setup also get an independent AI review, and I approve every release before it reaches anyone
+([why there](docs/decisions/0005-the-owner-approves-releases-not-merges.md)). The AI's own output is measured rather than
 assumed: `learn` scores Claude's photo grouping against human-reviewed results.
 
 What went wrong along the way, and the rule or test each failure left behind, is in

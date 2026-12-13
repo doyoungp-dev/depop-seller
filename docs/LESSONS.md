@@ -126,9 +126,9 @@ text-matching guard missed other ways of merging (`gh.exe`, the GitHub API, a pu
 real bug turned up too: a merge in the same command switched off the commit privacy check.
 
 **What changed.** Everything up to the merge stays automatic, and a person approves every change
-that reaches `main` - the industry norm. The guard now asks before any merge however it is spelled
+that reaches `main` - the industry norm (since 2026-12-12, every release instead: see the next entry). The guard now asks before any merge however it is spelled
 and any push to `main`, stops `--admin` and `--auto`, and runs every check on every command, keeping
-the strictest answer. Tests: `test_every_merge_and_every_push_to_main_waits_for_the_owner`,
+the strictest answer. Tests: `test_api_writes_and_every_push_to_main_wait_for_the_owner`,
 `test_one_part_of_a_command_cannot_switch_off_another_check`.
 
 Three more fresh reviews of the new guard each found more ways a command could slip past it (a
@@ -141,6 +141,37 @@ GitHub's branch protection and the owner's approval as the real gates.
 clearly safe rather than try to list every danger. And an independent reviewer earns its keep: all
 five reviews found what the author had not. Five rounds on one change was also too many to run
 without the owner deciding, so re-reviews are now capped at two (CLAUDE.md).
+
+## Approving every merge wore the owner out
+
+**What happened (2026-12-12).** After the entry above, the owner approved every merge and every release,
+and - because the shared settings allowed no command - most shell commands as well. For one
+person that was a stream of prompts, and prompts that come all day get clicked through rather than
+read. The approvals that mattered were buried among ones that protected nothing.
+
+**What changed.** The person's approval moved to the release, the one step that reaches users
+(`docs/decisions/0005-the-owner-approves-releases-not-merges.md`). Routine commands run unasked on
+the Mac and Windows alike, merges happen by themselves once their checks pass, and the independent
+review now covers only changes to the safety setup. Unlike the "safe files" idea above, no file list
+decides whether a gate is skipped.
+
+The first version let `gh pr merge` run unasked and taught the guard to judge, from the command's
+text, whether the merge was safe. Three independent reviews each found new ways past it: the
+owner's admin account is not bound by branch protection, the repo could be glued to `-R` or set
+through `GH_REPO`, text could arrive through `$(...)`, and GitHub can briefly report the previous
+commit's checks just after a push. The reviews also found that pull request text, now posted
+unasked, never got the commit's privacy check, and that a guard which could not start would let the
+allow list wave commands through. After the third, the cap on re-reviews stopped the work and the
+owner chose a different design: merges go through `.claude/hooks/merge.py`, which takes only a
+number and checks the facts on GitHub itself, and a plain `gh pr merge` asks again. Pull request
+text gets the privacy check, and a guard that cannot run stops the command.
+Tests: `tests/test_merge.py`, `test_a_plain_merge_always_waits_for_the_owner`,
+`test_a_pull_request_carrying_the_home_folder_or_a_key_is_stopped`,
+`test_the_shared_settings_run_the_guard_and_keep_the_key_file_unreadable`.
+
+**Lesson.** An approval is only a safeguard if it gets read: put the person where users are reached
+and make the prompts rare enough to mean something. And when a check keeps failing review because
+it judges text, move it to code that checks facts - here, a script that takes nothing but a number.
 
 ## Smaller ones
 
