@@ -7,12 +7,25 @@ import logging
 import os
 import shutil
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from . import config
 from .apply import apply_batch, convert
 from .config import MAX_PHOTOS_PER_ITEM, VIEWS, BatchPaths
-from .manifest import ROTATIONS, Row, deleted, items, normalize, summary, unused, write_manifest
+from .manifest import (
+    ROTATIONS,
+    Row,
+    crop_text,
+    deleted,
+    items,
+    normalize,
+    parse_crop,
+    summary,
+    unused,
+    variant,
+    write_manifest,
+)
 
 log = logging.getLogger(__name__)
 
@@ -85,16 +98,18 @@ class ReviewSession:
         with self.lock:
             return next((r for r in self.rows if r.stem == stem), None)
 
-    def original_large(self, stem: str):
-        """Path of a 2048 px JPEG of the *original* photo, converting it once."""
+    def original_large(self, stem: str, *, uncropped: bool = False):
+        """Path of a 2048 px JPEG of the *original* photo, turned and cropped as the reviewer set
+        it, converting it once (uncropped: the whole turned picture, for drawing a new crop)."""
         row = self._row(stem)
         if row is None:
             return None
-        # each rotation is its own file, so turning a photo back needs no new conversion
-        out = self.paths.cache / "large" / (f"{stem}.r{row.rotate}.jpg" if row.rotate else f"{stem}.jpg")
+        crop = None if uncropped else row.crop
+        # each look is its own file, so going back needs no new conversion
+        out = self.paths.cache / "large" / f"{stem}{variant(replace(row, crop=crop))}.jpg"
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            convert(self.paths.raw / row.raw_file, out, max_px=2048, quality=85, rotate=row.rotate)
+            convert(self.paths.raw / row.raw_file, out, max_px=2048, quality=85, rotate=row.rotate, crop=crop)
         return out
 
     def large_image(self, stem: str):
@@ -145,15 +160,17 @@ class ReviewSession:
             out.parent.mkdir(parents=True, exist_ok=True)
             make_thumbnail(source, out)
             log.info("rebuilt a missing thumbnail for %s", stem)
-        if row is None or not row.rotate:
+        if row is None or not variant(row):
             return out
-        turned = self.paths.thumbs / "rotated" / f"{stem}.r{row.rotate}.jpg"
+        turned = self.paths.thumbs / "rotated" / f"{stem}{variant(row)}.jpg"
         if not turned.is_file():
             from PIL import Image
 
+            from .apply import turn_and_crop
+
             turned.parent.mkdir(parents=True, exist_ok=True)
             with Image.open(out) as im:
-                im.rotate(-row.rotate, expand=True).save(turned, "JPEG", quality=85)
+                turn_and_crop(im, row.rotate, row.crop).save(turned, "JPEG", quality=85)
         return turned
 
     # ---- state -------------------------------------------------------------------------
@@ -163,7 +180,7 @@ class ReviewSession:
         return {
             "seq": r.seq, "file": r.raw_file, "stem": r.stem, "gap": r.gap_s, "taken": r.taken_at,
             "view": r.view, "confidence": r.confidence, "note": r.note, "white": white.get(r.stem, 0),
-            "rotate": r.rotate,
+            "rotate": r.rotate, "crop": crop_text(r.crop),
         }
 
     def state(self) -> dict:
@@ -228,6 +245,9 @@ class ReviewSession:
             for seq, deg in turns.items():
                 if seq not in by_seq or deg not in ROTATIONS:
                     raise ValueError(f"bad rotation {deg!r} for photo seq {seq}")
+            crops = {int(seq): parse_crop(box, f"photo seq {seq}") for seq, box in (payload.get("crops") or {}).items()}
+            if any(seq not in by_seq for seq in crops):
+                raise ValueError("crop for an unknown photo")
 
             for seq, (item_no, photo_no, skip, is_deleted) in assign.items():
                 r = by_seq[seq]
@@ -236,6 +256,8 @@ class ReviewSession:
                 by_seq[seq].view = view
             for seq, deg in turns.items():
                 by_seq[seq].rotate = deg
+            for seq, box in crops.items():
+                by_seq[seq].crop = box
             self._write_manifest()
             log.info("saved %s: %s", self.paths.manifest.name, summary(self.rows))
         return self.state()

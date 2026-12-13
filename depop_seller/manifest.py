@@ -3,7 +3,8 @@
 Editable columns: item_id (which item the photo belongs to), photo_no (its position in the
 item; 1 is Depop's cover photo), skip (1 = spare, not used), deleted (1 = not for sale at all;
 implies skip), view, rotate (0, 90, 180 or 270: degrees clockwise to turn the photo upright, on top
-of what its own orientation tag says; applied to every copy the app makes, never to the photo). raw_image/ is never touched by any of this. The review UI edits these; by
+of what its own orientation tag says; applied to every copy the app makes, never to the photo),
+crop (empty, or "x,y,w,h" in ten-thousandths of the upright, turned picture: the part to keep). raw_image/ is never touched by any of this. The review UI edits these; by
 hand, give a photo the number of the item it belongs to (any unused number starts a new
 item) and run `sort` again - ids are renumbered densely in order of first appearance and
 photo_no is renumbered within each item, so gaps and duplicates never matter.
@@ -20,9 +21,9 @@ from .config import VIEWS
 COLUMNS = [
     "seq", "raw_file", "taken_at", "gap_s",
     "item_id", "photo_no", "skip", "deleted",
-    "view", "confidence", "note", "rotate",
+    "view", "confidence", "note", "rotate", "crop",
 ]
-EDITABLE = ("item_id", "photo_no", "skip", "deleted", "view", "rotate")
+EDITABLE = ("item_id", "photo_no", "skip", "deleted", "view", "rotate", "crop")
 ROTATIONS = (0, 90, 180, 270)
 UNUSED = 0  # item_id of skipped photos
 
@@ -41,6 +42,7 @@ class Row:
     confidence: str = ""
     note: str = ""
     rotate: int = 0            # degrees clockwise, one of ROTATIONS
+    crop: Crop | None = None   # (x, y, w, h) in CROP_SCALE parts of the turned picture
 
     @property
     def stem(self) -> str:
@@ -61,6 +63,35 @@ def _to_int(value: str | None) -> int:
         return int(round(float(value or 0)))
     except ValueError:
         return 0
+
+
+CROP_SCALE = 10_000
+Crop = tuple[int, int, int, int]
+
+
+def parse_crop(value: object, where: str) -> Crop | None:
+    """"x,y,w,h" (or a list of four numbers) in CROP_SCALE parts -> a checked box; empty -> None.
+    A box covering the whole picture is no crop."""
+    if value is None or value == "" or value == []:
+        return None
+    parts = value.split(",") if isinstance(value, str) else value if isinstance(value, (list, tuple)) else [value]
+    try:
+        x, y, w, h = (int(str(v).strip()) for v in parts)
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: crop must be four whole numbers x,y,w,h, got {value!r}") from None
+    if min(x, y) < 0 or min(w, h) < 200 or x + w > CROP_SCALE or y + h > CROP_SCALE:
+        raise ValueError(f"{where}: crop {value!r} is outside the picture or too small")
+    return None if (x, y, w, h) == (0, 0, CROP_SCALE, CROP_SCALE) else (x, y, w, h)
+
+
+def crop_text(crop: Crop | None) -> str:
+    return ",".join(map(str, crop)) if crop else ""
+
+
+def variant(row: Row) -> str:
+    """File-name suffix for a turned or cropped copy ("" for neither), so each look is its own
+    cached file and going back needs no new conversion."""
+    return (f".r{row.rotate}" if row.rotate else "") + (".c" + "-".join(map(str, row.crop)) if row.crop else "")
 
 
 def _rotation(value: str | None, line: int) -> int:
@@ -125,6 +156,7 @@ def read_manifest(path: Path) -> list[Row]:
                 confidence=(rec.get("confidence") or "").strip(),
                 note=(rec.get("note") or "").strip(),
                 rotate=_rotation(rec.get("rotate"), line),
+                crop=parse_crop(rec.get("crop"), f"line {line}"),
             ))
     if not rows:
         raise ValueError(f"{path.name}: no rows")
@@ -151,6 +183,7 @@ def write_manifest(path: Path, rows: list[Row]) -> None:
                 "confidence": r.confidence,
                 "note": r.note,
                 "rotate": r.rotate or "",
+                "crop": crop_text(r.crop),
             })
 
 
