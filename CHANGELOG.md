@@ -4,6 +4,11 @@ What changed in each release of Depop Seller, newest first. The same notes appea
 [releases page](https://github.com/doyoungp-dev/depop-seller/releases) and in the app under
 **Settings → Updates**. `python -m depop_seller release` adds each new release here.
 
+## 1.1.9 - 2026-12-12
+
+- If your Mac does not let Depop Seller open a batch's folder (for example one kept on your Desktop), the Batches and Settings pages now still work, Settings > Install as an app included. That batch says how to let the app in: System Settings > Privacy & Security > Files and Folders.
+- Behind the scenes: new versions are now built and published on GitHub for Windows and Mac at the same time, and each one is approved by the maintainer before it reaches you.
+
 ## 1.1.7 - 2026-12-12
 
 - On a Mac, Depop Seller can now be installed as its own app (Settings > Install as an app), so the Dock and full screen say Depop Seller instead of Google Chrome.
