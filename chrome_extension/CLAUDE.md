@@ -11,13 +11,16 @@ A Manifest V3 extension the seller loads unpacked at chrome://extensions. In Chr
   carry no binary), posts "opened" to `/sell/item`, and posts the Shop lists to `/shop/import`.
 - `depop.js` runs on depop.com: it fills the listing form (photos in the seller's order, then the
   description), and in the Shop's background tab reads Depop's own lists.
+- `marketplaces.js` runs on mercari.com, vinted.com and poshmark.com: it fills their listing forms
+  (photos, title, description) the same way. Each site's job waits under its own key
+  (`pending_<site>`; Depop's stays `pending`).
 
 Rules:
 
-- **The Depop tab never calls the app.** Chrome's Local Network Access blocks websites from reaching
+- **The Depop tab (and every listing tab) never calls the app.** Chrome's Local Network Access blocks websites from reaching
   127.0.0.1, and a consent script on Depop's page blocks unknown hosts. Anything the tab needs comes
   through `background.js`.
-- **Never press Post** or submit anything on Depop. The seller posts.
+- **Never press Post** (or List, or Upload) or submit anything on any site. The seller posts.
 - **Never keep a buyer's name or address.** The Shop reader keeps only what the seller's own list
   shows (`pickSold`); Depop's sign-in token never leaves Chrome.
 - **Bump the version in three places together:** `manifest.json`, and `HELPER_VERSION` in

@@ -56,6 +56,9 @@ Rules:
   styling props (the mannequin's shorts, a handbag, a necklace) are not part of the item.
 - Hashtags: only the specific style, era and character tags the house style lists, chosen for the
   aesthetic this piece genuinely belongs to, and matching the vibe line. Never generic filler tags.
+- `title` is the listing title for marketplaces that have one (Mercari, Vinted, Poshmark): brand,
+  garment type and its key detail, and the size when known, in at most 80 characters - no
+  hashtags, emoji, placeholders or words like "cute" or "rare".
 Return the finished listing text in `text`, plus the individual fields, and in `tip` one short
 practical note for the seller when there is one (otherwise an empty string).
 """

@@ -74,7 +74,7 @@ function waitFor(selector, ms) {
 
 async function pendingJob() {
   const { pending } = await chrome.storage.local.get('pending');
-  if (!pending) return null;
+  if (!pending || (pending.site && pending.site !== 'depop')) return null;   // meant for another site
   if (Date.now() - pending.at > 30 * 60 * 1000) { await chrome.storage.local.remove('pending'); return null; }
   return pending;
 }

@@ -129,6 +129,7 @@ class ReviewServer:
                 "photos": [{"seq": r.seq, "stem": r.stem, "file": r.raw_file, "view": r.view} for r in group],
                 "status": m.get("status") or "sorted",
                 "description": m.get("description") or "",
+                "title": m.get("title") or "",
                 "depop_url": m.get("depop_url") or "",
                 "facts": m.get("facts") or "",
                 "fields": {k: m.get(k) or "" for k in ("brand", "size", "material", "color", "condition", "category", "measurements")},
@@ -184,7 +185,7 @@ class ReviewServer:
                     try:
                         db.update_item(conn, s.paths.batch, i, description=d.text, brand=d.brand, size=d.size,
                                        color=d.color, condition=d.condition, category=d.category_hint,
-                                       measurements=d.measurements, material=d.material)
+                                       measurements=d.measurements, material=d.material, title=d.title)
                     finally:
                         conn.close()
                     dstate[i].update(cost=None, missing=d.missing, chars=len(d.text), tip=d.tip, engine="claude-code",
@@ -305,14 +306,15 @@ class ReviewServer:
         conn = db.connect()
         try:
             db.sync_from_manifest(conn, s.paths.batch, s.rows)
-            description = (db.item_rows(conn, s.paths.batch).get(item_id) or {}).get("description") or ""
+            meta = db.item_rows(conn, s.paths.batch).get(item_id) or {}
         finally:
             conn.close()
-        return {"batch": s.paths.batch, "item": item_id, "photos": photos, "description": description}
+        return {"batch": s.paths.batch, "item": item_id, "photos": photos,
+                "description": meta.get("description") or "", "title": meta.get("title") or ""}
 
     def sell_update(self, batch: str | None, item_id: int, body: dict) -> dict:
         s = self.session(batch)
-        fields = {k: body[k] for k in ("status", "description", "depop_url", "facts") if k in body}
+        fields = {k: body[k] for k in ("status", "description", "depop_url", "facts", "title") if k in body}
         if "status" in fields and fields["status"] not in ("sorted", "opened", "listed"):
             raise ValueError("status must be sorted, opened or listed")
         conn = db.connect()
