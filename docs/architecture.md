@@ -10,6 +10,39 @@ jobs), `session.py` one batch on disk (`ReviewSession`) and the safe-name helper
 HTTP routes (`ReviewHandler`) and `serve()`; a feature's own logic lives in its module (`group.py`,
 `describe.py`, `shop.py`, `updates.py`, ...). Text below that says "`review.py` routes" means `web.py`.
 
+## Data layout
+
+**Two folders, kept apart** (`config.py`): the **app folder** (`PROJECT_ROOT`) is the software and
+holds nothing personal, so it can be replaced or published; the **data folder** (`DATA_DIR`,
+`~/DepopSeller`, overridden by `DEPOP_SELLER_DATA` or `data_dir` in the per-machine
+`machine_config_file()`) holds everything of the seller's. That split is the whole reason moving to
+another computer is one copy - never put seller data back in the app folder.
+`migrate_into_data_dir()` moves an older install's `product_image`, `depop_seller.db`,
+`description_style.md`, `style_history` and `.env` across once (called from `cli.main`, never
+overwrites, a rename when both are on one drive), and `load_api_key` still reads the app folder's
+`.env` as a fallback. `ANTHROPIC_API_KEY` is read from the environment first.
+
+```
+<data dir>/                       # ~/DepopSeller - the one folder a seller carries between machines
+  product_image/<batch>/          # any safe folder name: a date, "Autumn knits", ... (or anywhere - see below)
+  product_image/batches-elsewhere.json   # name -> folder of each batch kept outside product_image
+    raw_image/      input HEIC - the app only ever *adds* files here (upload / import); existing photos are never modified, moved or deleted
+    thumbs/         512 px JPEG cache (rebuilt on demand if missing)
+    cache/          scan.json + cached model responses (generated)
+    manifest.csv    one row per photo; the human-reviewed truth
+    manifest.bak.csv  previous version, written by every save
+    sort_image/     optional export: <item_id>_<photo_no>.jpg + manifest.csv - always copied, never moved
+  depop_seller.db                 # local SQLite: items + photos per batch
+  description_style.md            # the seller's own style, started from the app's template
+  style_history/                  # previous versions of it
+  .env                            # ANTHROPIC_API_KEY
+
+<app folder>/                     # the software: code, launchers, the extension, the style template
+```
+
+`raw_image/`, `sort_image/`, `thumbs/` and the whole `product_image/` tree are gitignored; `.claude/`
+and `.github/` are in `share.SKIP_DIRS`, so neither ships in the app.
+
 ## Photo pipeline: scan, group, review, export
 
 ```

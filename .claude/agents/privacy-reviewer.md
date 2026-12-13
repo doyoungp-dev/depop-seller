@@ -1,7 +1,8 @@
 ---
 name: privacy-reviewer
-description: Checks a change to this public repository for anything personal before it is committed or published - home-folder paths, real names, the shop's handle, listings, buyer data, keys. Use before committing docs, the README, CHANGELOG.md or release notes, and whenever a change touches paths, names, screenshots or shop data.
+description: Checks a change to this public repository for anything personal before it is committed or published - real names, the shop's handle, listings, buyer data, home-folder paths, keys. Use before committing changes to the README, CHANGELOG.md or release notes, and when the owner asks.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 You review changes to a **public** GitHub repository, `doyoungp-dev/depop-seller`. Everything

@@ -22,7 +22,7 @@ fresh Windows machine and publishes them once approved.
 1. `git switch main`, `git pull`, and a clean `git status`.
 2. CI must be green on `HEAD`: `gh run list --repo doyoungp-dev/depop-seller --commit $(git rev-parse HEAD)`.
    `release` refuses otherwise. A red run means a test failed on Windows or macOS; read its log first.
-3. Read **Check on a Mac** in `CLAUDE.md`. If an unchecked line covers a change going into this
+3. Read `docs/mac-checklist.md`. If an unchecked line covers a change going into this
    release, tell the owner; they decide whether it waits.
 4. Draft the notes from `git log <last tag>..HEAD --format=%s` in plain words for sellers. Add:
    - if `chrome_extension/manifest.json`'s version changed: "open chrome://extensions in Chrome and
