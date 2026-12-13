@@ -50,11 +50,12 @@ class BuildError(RuntimeError):
 def find_iscc() -> Path | None:
     """Inno Setup's compiler: DEPOP_ISCC, PATH, then where its installer puts it."""
     candidates = [os.environ.get("DEPOP_ISCC", ""), shutil.which("ISCC") or ""]
+    bases = []
     if os.environ.get("LOCALAPPDATA"):                             # installed for the current user
-        candidates.append(str(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Inno Setup 6" / "ISCC.exe"))
-    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
-        if base:                                                   # installed for everyone
-            candidates.append(str(Path(base) / "Inno Setup 6" / "ISCC.exe"))
+        bases.append(Path(os.environ["LOCALAPPDATA"]) / "Programs")
+    bases += [Path(b) for b in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")) if b]   # for everyone
+    for base in bases:                                             # "Inno Setup 6", or a later one, newest first
+        candidates += [str(d / "ISCC.exe") for d in sorted(base.glob("Inno Setup *"), reverse=True)]
     return next((Path(c) for c in candidates if c and Path(c).is_file()), None)
 
 

@@ -98,6 +98,8 @@ def test_naming_the_repo_s_own_folder_in_the_command_is_fine_but_nothing_else_pe
     "git push origin main", "git push origin HEAD:main", "git push origin refs/heads/main",
     'git push origin "main"', "git push origin 'feat:main'", 'bash -c "git push origin main"',
     "powershell -Command \"git push origin main\"", "git push --all origin",
+    # a version tag starts a release on GitHub
+    "git push origin v1.1.8", "git push origin refs/tags/v2.0.0", "git push --tags origin", "git push --follow-tags",
 ])
 def test_every_merge_and_every_push_to_main_waits_for_the_owner(command, tmp_path: Path):
     decision, reason = guard.decide(command, str(tmp_path), tmp_path)

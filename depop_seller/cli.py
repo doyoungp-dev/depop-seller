@@ -112,10 +112,13 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_release(args: argparse.Namespace) -> int:
-    from .release import ReleaseError, release
+    from .release import ReleaseError, build_for_github, release
 
     try:
-        release(args.version, notes=args.notes, dry_run=args.dry_run)
+        if args.build_tag:                  # only .github/workflows/release.yml uses this
+            build_for_github(args.build_tag)
+        else:
+            release(args.version, notes=args.notes, dry_run=args.dry_run)
     except ReleaseError as e:
         print(f"{chr(10)}not released: {e}", file=sys.stderr)
         return 1
@@ -232,10 +235,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-browser", action="store_true")
     p.set_defaults(func=cmd_review)
 
-    p = sub.add_parser("release", help="for maintainers: test, tag and publish a new version on GitHub")
+    p = sub.add_parser("release", help="for maintainers: tag a new version; GitHub tests, builds and publishes it")
     p.add_argument("version", nargs="?", help="e.g. 1.1.0; default: the next patch version")
     p.add_argument("--notes", help="what changed, shown by Check for updates; default: the commit subjects since the last release")
     p.add_argument("--dry-run", action="store_true", help="run every check and build the zip, but commit, push and publish nothing")
+    p.add_argument("--build-tag", metavar="vX.Y.Z", help=argparse.SUPPRESS)   # GitHub's release job: build the files for a pushed tag
     p.set_defaults(func=cmd_release)
     return parser
 

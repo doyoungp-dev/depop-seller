@@ -141,6 +141,8 @@ def pushes_main(rest: str, cwd: str, elsewhere: bool = False) -> str | None:
         return None
     if any(f not in PUSH_FLAGS for f in flags):     # --all, --repo=, -o value, ...: cannot be read for sure
         return "ask"
+    if "--tags" in flags or "--follow-tags" in flags:   # may push a version tag, which starts a release
+        return "ask"
     refspecs = [w for w in words if not w.startswith("-")][1:]   # the first word is the remote
     on_main = None
     for spec in refspecs or [""]:
@@ -152,6 +154,8 @@ def pushes_main(rest: str, cwd: str, elsewhere: bool = False) -> str | None:
             if on_main:
                 return "ask"
         elif target == "main":
+            return "ask"
+        elif re.fullmatch(r"(?:refs/)?(?:tags/)?v\d+(?:\.\d+)*", target):   # a version tag starts a release on GitHub
             return "ask"
     return None
 
@@ -192,7 +196,7 @@ def check_merge(command: str, cwd: str) -> tuple[str, str] | None:
         if verdict == "deny":
             verdicts.append(("deny", "A mirror push overwrites and deletes branches on GitHub. Push one branch instead."))
         elif verdict == "ask":
-            verdicts.append(("ask", "This push may reach main, and the owner approves every change to main."))
+            verdicts.append(("ask", "This push may reach main or push a version tag (which starts a release), and the owner approves both."))
     for level in ("deny", "ask"):
         found = [v for v in verdicts if v[0] == level]
         if found:
