@@ -27,14 +27,17 @@ def test_a_force_push_is_stopped(command, tmp_path: Path):
     assert guard.decide(command, str(tmp_path), tmp_path)[0] == "deny"
 
 
-@pytest.mark.parametrize("command", [".venv/bin/python -m depop_seller release 1.2.0",
-                                     "python -m depop_seller release", "gh release create v1.2.0 dist/x.zip"])
-def test_publishing_a_release_asks_the_owner(command, tmp_path: Path):
+@pytest.mark.parametrize("command", ["gh release create v1.2.0 dist/x.zip", "gh release upload v1.2.0 x.zip",
+                                     "gh release delete v1.2.0", "gh release edit v1.2.0 --draft=false",
+                                     '"C:/Program Files/GitHub CLI/gh.exe" release create v1.2.0'])
+def test_publishing_around_the_release_environment_asks_the_owner(command, tmp_path: Path):
     assert guard.decide(command, str(tmp_path), tmp_path)[0] == "ask"
 
 
 @pytest.mark.parametrize("command", ["git status", "git push origin my-change", "git push -u origin my-change",
                                      "python -m depop_seller release --dry-run", "gh release list",
+                                     # the owner approves the release itself on GitHub (`release` environment)
+                                     ".venv/bin/python -m depop_seller release 1.2.0", "python -m depop_seller release",
                                      "gh pr create --title x", "gh pr view 7", "python -m pytest -q"])
 def test_ordinary_commands_pass(command, tmp_path: Path):
     assert guard.decide(command, str(tmp_path), tmp_path) is None
@@ -89,6 +92,13 @@ def test_naming_the_repo_s_own_folder_in_the_command_is_fine_but_nothing_else_pe
     "gh.exe pr merge 7",
     "gh pr -R doyoungp-dev/depop-seller merge 7",                                # flags before the subcommand
     "gh pr merge 3 --squash && gh pr merge 9 --squash",                          # more than one
+    'cd "repo" && gh pr merge 8 --squash --delete-branch && git switch -q main && git pull -q',
+])
+def test_an_ordinary_merge_runs_because_github_waits_for_the_checks(command, tmp_path: Path):
+    assert guard.decide(command, str(tmp_path), tmp_path) is None
+
+
+@pytest.mark.parametrize("command", [
     "gh api -X PUT repos/doyoungp-dev/depop-seller/pulls/7/merge",               # the REST API
     "gh api repos/o/r/merges -f base=main -f head=feat",                         # any API call that writes
     "gh api --method=PATCH repos/o/r/git/refs/heads/main",
@@ -101,7 +111,7 @@ def test_naming_the_repo_s_own_folder_in_the_command_is_fine_but_nothing_else_pe
     # a version tag starts a release on GitHub
     "git push origin v1.1.8", "git push origin refs/tags/v2.0.0", "git push --tags origin", "git push --follow-tags",
 ])
-def test_every_merge_and_every_push_to_main_waits_for_the_owner(command, tmp_path: Path):
+def test_api_writes_and_every_push_to_main_wait_for_the_owner(command, tmp_path: Path):
     decision, reason = guard.decide(command, str(tmp_path), tmp_path)
     assert decision == "ask" and "owner" in reason
 
@@ -169,3 +179,15 @@ def test_the_shared_settings_run_the_guard_and_keep_the_key_file_unreadable():
     assert any("Bash" in h["matcher"] and any("guard.py" in x["command"] for x in h["hooks"]) for h in hooks)
     assert {"Read(./.env)", "Edit(./.env)", "Read(~/DepopSeller/.env)"} <= set(settings["permissions"]["deny"])
     assert settings["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
+
+
+def test_routine_work_runs_freely_but_the_agent_cannot_quietly_loosen_its_own_rules():
+    """The allow list names routine commands one by one; nothing that runs any program at all. Editing
+    the agent's own settings and guard, or CI, always asks, since those decide what runs unasked."""
+    permissions = json.loads((config.PROJECT_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
+    allow = permissions["allow"]
+    assert "Bash(git commit:*)" in allow and "Bash(gh pr merge:*)" in allow
+    for too_broad in ("Bash", "Bash(*)", "Bash(python:*)", "Bash(python3:*)", "Bash(sh:*)", "Bash(bash:*)",
+                      "Bash(git:*)", "Bash(gh:*)", "Bash(gh api:*)", "Bash(.venv/bin/python:*)"):
+        assert too_broad not in allow, too_broad
+    assert {"Edit(./.claude/**)", "Edit(./.github/**)"} <= set(permissions["ask"])

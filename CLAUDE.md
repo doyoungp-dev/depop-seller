@@ -13,7 +13,7 @@ This file is the short core: the rules that apply to every task. The detail live
 - [`docs/LESSONS.md`](docs/LESSONS.md) - failures and the rule or test each one left behind. Add an
   entry when a failure teaches a rule.
 - [`docs/decisions/`](docs/decisions/) - the big choices: the Chrome helper, subscription versus API,
-  everything local, White Background switched off.
+  everything local, White Background switched off, the owner approving releases rather than merges.
 - `chrome_extension/CLAUDE.md` and `depop_seller/static/CLAUDE.md` - rules for the helper and for the
   pages, loaded when you work in those folders.
 - `.claude/skills/` - `release`, `mac-check` and `verify-ui`. `.claude/agents/` - `privacy-reviewer`
@@ -30,20 +30,26 @@ This file is the short core: the rules that apply to every task. The detail live
 - **Work on a branch, then a pull request.** `git switch -c <short-name>`, commit there, push the
   branch and open a pull request with `gh pr create`. CI (tests, Ruff and mypy on Windows and macOS)
   must pass. Small direct pushes to `main` only when the owner asks for them.
-- **Claude does the work; the owner approves what reaches `main`.** Everything up to the merge is
-  automatic: branch, commits, pull request, the independent review below, fixes, and a summary for
-  the owner. Then Claude merges (`gh pr merge <number> --squash --delete-branch`) only once both CI
-  checks have passed, and `.claude/hooks/guard.py` puts that merge in front of the owner as an
-  approval prompt - every merge however it is spelled (`gh pr merge` in any form, and any GitHub
-  API call that writes) and every push that may reach `main`; only a push that clearly names another
-  branch goes ahead by itself. It stops `--admin` (which skips the required checks), `--auto` and
-  `git push --mirror`. The guard is a seatbelt against slips, not a lock: it reads command text, and
-  a determined command (an alias, a git setting) could get past it - so never look for a way around
-  it, and when it asks, the answer is the owner's. GitHub's branch protection is the hard gate for
-  checks on every pull request.
-  A person approving every change to `main`, and every release, is the industry norm; an automatic
-  "safe files" exception was tried and dropped because no file list is reliably safe in this app
-  (`docs/LESSONS.md`). After merging, switch to `main`, pull, and tell the owner what was merged.
+- **Claude does the work and merges; the owner approves every release** (owner's call, 2026-12-12;
+  [`docs/decisions/0005-the-owner-approves-releases-not-merges.md`](docs/decisions/0005-the-owner-approves-releases-not-merges.md)).
+  Everything up to and including the merge is automatic: branch, commits, pull request, the
+  independent review below, fixes, the merge (`gh pr merge <number> --squash --delete-branch`) and a
+  summary for the owner. Merge only when both CI checks have passed **and** the latest independent
+  review left no confirmed finding unfixed; anything else goes to the owner. The person's approval
+  sits where users are reached: a release waits for the owner on GitHub's `release` environment.
+  `.claude/settings.json` lets routine commands run unasked (tests, Ruff, mypy, git on branches,
+  pull requests, merges) and always asks before an edit to `.claude/` or `.github/`, which decide
+  what runs unasked. `.claude/hooks/guard.py` stops `--admin` (which skips the required checks),
+  `--auto`, force pushes and `git push --mirror`, and asks before any GitHub API call that writes,
+  any push that may reach `main` without a pull request, any pushed version tag, and `gh release`
+  changes that would skip the `release` environment. The guard is a seatbelt against slips, not a
+  lock: it reads command text, and a determined command (an alias, a git setting) could get past it -
+  so never look for a way around it, and when it asks, the answer is the owner's. GitHub's branch
+  protection (both checks required) and the `release` environment are the hard gates.
+  Merges were approved one by one until 2026-12-12; that wore the owner out without protecting
+  users any better, since `main` reaches nobody until a release (`docs/LESSONS.md`). An automatic
+  "safe files" exception was tried before and dropped: no file list decides anything here, every
+  change takes the same path. After merging, switch to `main`, pull, and tell the owner what was merged.
 - **An independent review before merging.** After opening a pull request, have it reviewed
   by a Claude that did not write it, so the review starts without this conversation's assumptions:
   run `/code-review <PR number>` from a new Claude Code session, or start a fresh subagent (never a
@@ -55,14 +61,14 @@ This file is the short core: the rules that apply to every task. The detail live
   with no GitHub app or secret.) Report problems that affect correctness and breaks of this file's
   rules - privacy above all - not style. Fix every confirmed finding on the branch, and review again
   if the fixes are more than trivial - at most twice: if problems remain after two re-reviews, stop
-  and bring them to the owner, who decides how to go on. Then give the owner a short summary of what
-  was found and fixed before they approve the merge.
+  and bring them to the owner, who decides how to go on. Then merge, and give the owner a short
+  summary of what was found, fixed and merged.
 - **A deep review when the owner asks for one** ("deep review PR 5", "deep review before the
   release"): start the `code-reviewer` agent with only the pull request number or the range to
   review. It reads the repo's rules itself, runs the tests and probes the risky parts, and reports
   findings by severity plus what it could not check. Fix what it confirms, then summarise for the
-  owner. Never start it on your own initiative - it costs far more than the quick review - but the
-  `release` skill offers it before a release that carries app code.
+  owner. Never start or offer it on your own initiative - it costs far more than the quick review - and
+  the `release` skill does not offer it either (owner's call, 2026-12-12).
 - **`main` is protected on GitHub:** no force pushes, no deletion, and a pull request cannot be merged
   until the Windows and macOS checks pass. The owner is an admin and can still push to `main`
   directly, which `release` does for its `Release X.Y.Z` commit and tag. Publishing then waits for
@@ -99,10 +105,10 @@ Each is explained, with its tests, in `docs/architecture.md` (section named in b
 - **Everything committed is public - code, docs, tests and commit messages alike.** Nothing personal is ever committed: no photos, no `manifest.csv` (the grouping), no `depop_seller.db`, no `.env`, not the seller's own `description_style.md`, no local paths (a Windows home folder contains a real name), no shop handle, no real listings, no family or friends. All of that lives in the data folder outside the repo (see Data layout). Commit messages describe the software, never whose shop or which batch prompted a change.
 - **A personal project, not work.** The GitHub account is also used for the owner's job and belongs to an organization there: never list, clone, read or call any organization's repositories or APIs, and never suggest company resources (org Actions, org repos, a work email) for this project. The login on the owner's machines can also reach the organization (the owner's choice); this project still only ever touches `doyoungp-dev/depop-seller` and `doyoungp-dev/depop_seller-archive`. CI notification emails follow the account's notification settings, not this repo.
 - Commits are made with the repo-local git identity that is already configured (the owner's); do not change it.
-- Never commit images. `raw_image/`, `sort_image/`, `thumbs/` and the whole `product_image/` tree are gitignored. In `.claude/` only `settings.json`, `hooks/`, `skills/` and `agents/` are committed (everything else there stays on each computer, and none of it ships in the app): the settings deny reading or editing any `.env`, turn commit attribution off, and run `.claude/hooks/guard.py` before every shell command - it stops a commit that would publish this computer's home folder, the user's name or a real-looking key, stops force pushes, asks before a release is published, and asks before every merge, every push to `main` and every push of a version tag, which starts a release on GitHub (`tests/test_guard.py`). If the guard stops something, fix the cause; never work around it.
+- Never commit images. `raw_image/`, `sort_image/`, `thumbs/` and the whole `product_image/` tree are gitignored. In `.claude/` only `settings.json`, `hooks/`, `skills/` and `agents/` are committed (everything else there stays on each computer, and none of it ships in the app): the settings deny reading or editing any `.env`, turn commit attribution off, and run `.claude/hooks/guard.py` before every shell command - it stops a commit that would publish this computer's home folder, the user's name or a real-looking key, stops force pushes, `--admin` and `--auto`, and asks before a GitHub API call that writes, a push to `main`, a pushed version tag and a `gh release` change (`tests/test_guard.py`). The settings also allow routine commands and ask before editing `.claude/` or `.github/`. If the guard stops something, fix the cause; never work around it.
 - Never commit secrets. `ANTHROPIC_API_KEY` is read from the environment, falling back to `.env` in the data folder (and, for old installs, the app folder). Never read, print, or edit a `.env`; never ask the user to paste a key into chat. Test fixtures use keys that are obviously fake (`sk-ant-test-...`), never the real `sk-ant-api03-` shape, which secret scanners flag.
 - **No cloud infrastructure.** Everything runs on the user's own computer (local files, local SQLite). The only network calls are the Anthropic API for photo grouping, Claude Code on the user's subscription for descriptions, and Depop's website in the user's own Chrome, plus (only while the switched-off White Background feature is on) one download of its cut-out model from GitHub, made only after the user confirms it in the Review page. Do not propose or add hosted services, containers or deployment tooling. GitHub Releases are how the app is distributed and updated; that is the one exception, and the app only talks to GitHub when the user presses **Check for updates** or **Update** in Settings - never in the background. **CI (since 2026-11-01, owner's call):** `.github/workflows/tests.yml` runs the whole test suite with pytest on GitHub's `windows-latest` and `macos-latest` runners (Python 3.14, `pip install -e .[dev]`) on every push to `main`, every pull request, and by hand from the Actions tab - free on this public repo. It only tests and needs no secrets (never give it the API key). **Releases are built on GitHub too (since 2026-12-12, owner's call, the industry norm):** `.github/workflows/release.yml` runs on a pushed `vX.Y.Z` tag - the tests on both systems first (it reuses `tests.yml`), then a fresh `windows-latest` machine builds `DepopSeller.zip`, `DepopSeller-Mac.zip` and the installer (Inno Setup, installed there if missing) and publishes all three with the run's own token (`contents: write`, no secret). The publishing job runs in the GitHub environment `release`, which waits for the owner's approval and accepts only `v*` tags. A red X on a commit means a test failed on that system - read the log on the Actions tab before releasing. It cannot click dialogs, Gatekeeper or Depop, so the MacBook still checks those by hand. `.github` is in `share.SKIP_DIRS`: it is not part of the app.
-- **Releases** are one command, on Windows or the MacBook alike: `python -m depop_seller release [X.Y.Z] [--notes ...] [--dry-run]` - use the `release` skill. It refuses a dirty tree or a branch other than `main`, and refuses unless this checkout is a fast-forward of `origin/main` with the same root commit - **that guard is what keeps the private pre-publication history from ever reaching the public repo, even through a tag**. It requires the tests to have passed on GitHub for exactly that commit, writes the version everywhere it lives (including the README's two download buttons and `CHANGELOG.md`), commits `Release X.Y.Z`, tags and pushes; GitHub's release job then builds the three files and publishes them once the owner approves it on the Actions tab. `--dry-run` builds the zips locally (and the installer where Inno Setup is installed). Default notes are the commit subjects since the last release. Pushing to `main` reaches no user by itself. Details: docs/architecture.md (Releases).
+- **Releases** are one command, on Windows or the MacBook alike: `python -m depop_seller release [X.Y.Z] [--notes ...] [--dry-run]` - use the `release` skill. It refuses a dirty tree or a branch other than `main`, and refuses unless this checkout is a fast-forward of `origin/main` with the same root commit - **that guard is what keeps the private pre-publication history from ever reaching the public repo, even through a tag**. It requires the tests to have passed on GitHub for exactly that commit, writes the version everywhere it lives (including the README's two download buttons and `CHANGELOG.md`), commits `Release X.Y.Z`, tags and pushes; GitHub's release job then builds the three files and publishes them once the owner approves it on the Actions tab. That approval is the owner's one gate on a release, so `release` runs when the owner asks for one, without a second prompt on the computer. `--dry-run` builds the zips locally (and the installer where Inno Setup is installed). Default notes are the commit subjects since the last release. Pushing to `main` reaches no user by itself. Details: docs/architecture.md (Releases).
 
 ## Environment
 

@@ -3,10 +3,13 @@
 - A commit that would publish this computer's home folder, the user's name, or a real-looking API
   key or GitHub token is stopped: everything committed here is public.
 - A force push, which would rewrite the public history, is stopped.
-- Publishing a release, which reaches every installed copy, needs the owner's yes.
-- Merging a pull request, or pushing to `main`, needs the owner's yes however it is spelled: a
-  person approves every change that reaches `main`. Skipping the required checks (--admin) or turning
-  on auto-merge (--auto) is stopped.
+- A person approves every release, because a release is what reaches installed copies. The gate is
+  GitHub's `release` environment, so `depop_seller release` itself runs; publishing straight from `gh`
+  (`gh release create`), which would skip that gate, needs the owner's yes.
+- An ordinary `gh pr merge` runs: GitHub merges only once the Windows and macOS checks have passed,
+  and Claude merges only after a clean independent review (CLAUDE.md). Skipping the checks (--admin)
+  or turning on auto-merge (--auto) is stopped. A GitHub API call that writes, a push that may reach
+  `main` and a pushed version tag (which starts a release outside `release`) need the owner's yes.
 
 Every check runs on every command and the strictest answer wins (stop, then ask, then run).
 
@@ -24,7 +27,8 @@ from pathlib import Path
 
 KEY = re.compile(r"sk-ant-api\d\d-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}")
 FORCE_PUSH = re.compile(r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(\s--force(-with-lease)?\b|\s-[a-zA-Z]*f\b|\s\+[^\s]+)")
-RELEASE = re.compile(r"\bdepop_seller\s+release\b(?![^;&|\n]*--dry-run)|\bgh\s+release\s+(create|delete|upload|edit)\b")
+# publishing or changing a release with gh skips the `release` environment, where the owner approves
+RELEASE = re.compile(r"\bgh(?:\.exe)?[\"']?\s+release\s+(create|delete|upload|edit)\b")
 COMMIT = re.compile(r"\bgit\b[^;&|\n]*\bcommit\b")
 # any way of running gh: gh, gh.exe, a quoted full path ("C:/Program Files/GitHub CLI/gh.exe")
 GH = r"\bgh(?:\.exe)?[\"']?"
@@ -172,16 +176,18 @@ def api_writes(rest: str) -> bool:
 
 
 def check_merge(command: str, cwd: str) -> tuple[str, str] | None:
-    """A person approves every change that reaches `main`: any merge, any GitHub API call that writes,
-    and any push that might reach `main` ask; skipping the checks and mirror pushes are stopped.
-    Every part of the command is checked and the strictest answer wins."""
+    """An ordinary merge runs, since GitHub refuses it until the required checks pass; skipping the
+    checks and mirror pushes are stopped; any GitHub API call that writes, and any push that might
+    reach `main` or push a version tag, ask. Every part of the command is checked and the strictest
+    answer wins."""
     verdicts: list[tuple[str, str]] = []
-    merging = bool(MERGE.search(command)) or any(api_writes(m.group("rest")) for m in API.finditer(command))
-    if merging and BYPASS.search(command):
+    api_write = any(api_writes(m.group("rest")) for m in API.finditer(command))
+    if (MERGE.search(command) or api_write) and BYPASS.search(command):
         verdicts.append(("deny", "Never skip the required checks (--admin) or turn on auto-merge (--auto). Wait "
                                  "for the checks, then merge normally."))
-    elif merging:
-        verdicts.append(("ask", "This can put a change on main through GitHub, and the owner approves every change to main."))
+    elif api_write:
+        verdicts.append(("ask", "This GitHub API call can change main or the repo's settings without the required "
+                                "checks, so the owner approves it."))
     moved = bool(ELSEWHERE.search(command))
     for push in PUSH.finditer(command):
         switched = False
@@ -196,7 +202,8 @@ def check_merge(command: str, cwd: str) -> tuple[str, str] | None:
         if verdict == "deny":
             verdicts.append(("deny", "A mirror push overwrites and deletes branches on GitHub. Push one branch instead."))
         elif verdict == "ask":
-            verdicts.append(("ask", "This push may reach main or push a version tag (which starts a release), and the owner approves both."))
+            verdicts.append(("ask", "This push may reach main without a pull request, or push a version tag (which "
+                                    "starts a release), so the owner approves it."))
     for level in ("deny", "ask"):
         found = [v for v in verdicts if v[0] == level]
         if found:
@@ -225,7 +232,7 @@ def decide(command: str, cwd: str, home: Path) -> tuple[str, str] | None:
     verdicts = [
         ("deny", "Force pushing rewrites the public history of this repo. Push normally, or ask the owner.")
         if FORCE_PUSH.search(command) else None,
-        ("ask", "This publishes a release that every installed copy will be offered. The owner decides.")
+        ("ask", "This changes a published release directly, skipping the owner's approval on GitHub. The owner decides.")
         if RELEASE.search(command) else None,
         check_merge(command, cwd),
         check_commit(command, cwd, home),
