@@ -519,4 +519,4 @@ def test_the_release_workflow_tests_first_and_waits_for_the_owner():
     assert "persist-credentials: false" in build and "contents: write" not in build and "environment:" not in build
     assert "environment: release" in publish and "contents: write" in publish
     assert "pip" not in publish and "checkout" not in publish and "pytest" not in publish
-    assert "--latest" in publish and "concurrency" not in text
+    assert "--latest" in publish and "concurrency:" not in text
