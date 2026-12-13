@@ -170,8 +170,8 @@ What went wrong along the way, and the rule or test each failure left behind, is
 
 Python 3.12 to 3.14, standard library HTTP server, vanilla JS pages, a small Chrome extension, and the
 Anthropic SDK for photo grouping. Descriptions run through the Claude Code CLI on the user's own
-subscription and never touch the API. [`CLAUDE.md`](CLAUDE.md) holds the architecture notes and
-the reasoning behind the less obvious choices.
+subscription and never touch the API. [`docs/architecture.md`](docs/architecture.md) holds the architecture notes, and
+[`docs/decisions/`](docs/decisions/) the reasoning behind the less obvious choices.
 
 ```bash
 python -m venv .venv

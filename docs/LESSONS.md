@@ -198,4 +198,4 @@ it judges text, move it to code that checks facts - here, a script that takes no
   releases are published by hand; deleting a batch or the app asks first and goes to the Recycle Bin
   or Trash.
 - **A handover list between machines.** What only a person at a Mac can confirm is written down in
-  `CLAUDE.md` when it ships and ticked off on the MacBook.
+  `docs/mac-checklist.md` when it ships and ticked off on the MacBook.
