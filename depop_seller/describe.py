@@ -55,8 +55,10 @@ Rules:
   them and the tag is legible. For clothing, Brand, Size, Material, Condition and Measurements
   always appear, with a placeholder when unknown; templates without those lines leave them out.
 - Describe only what is visible: for clothing the garment type, colour, fabric, cut and notable
-  details; for a doll or toy what it is, what comes with it and its outfit or details. Recurring
-  styling props (the mannequin's shorts, a handbag, a blanket behind a toy) are not part of the item.
+  details; for a doll or toy only what a collector needs - brand, collection, character,
+  collectable / boxed / never played with, complete or not - never its colours, materials, outfit
+  or style. Recurring styling props (the mannequin's shorts, a handbag, a blanket behind a toy)
+  are not part of the item.
 - Hashtags: only where the template has them, and only the specific style, era and character tags
   the house style lists, chosen for the aesthetic this piece genuinely belongs to, and matching the
   vibe line. Never generic filler tags.
